@@ -41,8 +41,10 @@ public sealed class ImportedAssessment
     public string QueryId { get; set; } = "";
     [JsonPropertyName("elemento_id")]
     public string ElementId { get; set; } = "";
+    [JsonPropertyName("proyecto")]
     public string Project { get; set; } = "";
     public string Dictamen { get; set; } = "";
+    [JsonPropertyName("evidencia")]
     public string Evidence { get; set; } = "";
     [JsonPropertyName("referencias")]
     public List<string> References { get; set; } = [];
