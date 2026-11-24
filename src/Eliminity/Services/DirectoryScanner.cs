@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using Eliminity.Models;
@@ -7,134 +8,191 @@ namespace Eliminity.Services;
 public sealed class DirectoryScanner
 {
     private const long LargeFileThreshold = 500L * 1024 * 1024;
+    public const int MinimumDuplicateMiB = 100;
     private static readonly DateTime OldFileThreshold = DateTime.Now.AddYears(-2);
 
-    public async Task<ScanSummary> ScanAsync(
+    public async Task ScanAsync(
         string root,
         bool inspectDuplicates,
         IProgress<ScanProgress>? progress,
         Action<AnalysisItem> onFinding,
         CancellationToken cancellationToken)
     {
-        var pending = new Stack<string>();
-        pending.Push(root);
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        if (inspectDuplicates && IsAtDriveRoot(root))
+            throw new ArgumentException("Elige una subcarpeta para buscar duplicados.");
+
+        var pending = new Stack<(string Path, string Bucket)>();
+        pending.Push((root, root));
         var candidatesBySize = new Dictionary<long, List<string>>();
         var visited = 0;
         var skipped = 0;
         var findings = 0;
         long bytesVisited = 0;
         var usageByTopFolder = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var lastUpdate = Stopwatch.StartNew();
 
-        while (pending.Count > 0)
+        ScanProgress Snapshot(string path, bool checkingDuplicates) => new(
+            visited, findings, skipped, bytesVisited, path, checkingDuplicates,
+            usageByTopFolder.Where(entry => entry.Key != root).OrderByDescending(entry => entry.Value).Take(5)
+                .Select(entry => new FolderUsage(entry.Key, entry.Value)).ToArray());
+
+        void Report(string path, bool checkingDuplicates = false, bool force = false)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var directory = pending.Pop();
-            try
-            {
-                var info = new DirectoryInfo(directory);
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
-                    continue;
-
-                foreach (var child in Directory.EnumerateDirectories(directory))
-                    pending.Push(child);
-
-                foreach (var path in Directory.EnumerateFiles(directory))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    visited++;
-                    try
-                    {
-                        var file = new FileInfo(path);
-                        if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
-                            continue;
-
-                        bytesVisited += file.Length;
-                        var bucket = GetTopFolder(root, path);
-                        usageByTopFolder[bucket] = usageByTopFolder.GetValueOrDefault(bucket) + file.Length;
-
-                        if (file.Length >= LargeFileThreshold)
-                        {
-                            onFinding(new AnalysisItem(path, file.Length, file.LastWriteTime, "Archivo grande"));
-                            findings++;
-                        }
-                        else if (file.LastWriteTime < OldFileThreshold)
-                        {
-                            onFinding(new AnalysisItem(path, file.Length, file.LastWriteTime, "Archivo antiguo"));
-                            findings++;
-                        }
-
-                        if (inspectDuplicates && file.Length > 0)
-                        {
-                            if (!candidatesBySize.TryGetValue(file.Length, out var files))
-                                candidatesBySize[file.Length] = files = [];
-                            files.Add(path);
-                        }
-                    }
-                    catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
-
-                    if (visited % 100 == 0)
-                        progress?.Report(new ScanProgress(visited, findings, skipped, path));
-                }
-            }
-            catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
+            if (!force && lastUpdate.ElapsedMilliseconds < 250)
+                return;
+            progress?.Report(Snapshot(path, checkingDuplicates));
+            lastUpdate.Restart();
         }
 
-        if (inspectDuplicates)
-            findings += await FindDuplicatesAsync(candidatesBySize, onFinding, cancellationToken);
+        try
+        {
+            while (pending.Count > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var (directory, bucket) = pending.Pop();
+                try
+                {
+                    var info = new DirectoryInfo(directory);
+                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    {
+                        skipped++;
+                        continue;
+                    }
 
-        progress?.Report(new ScanProgress(visited, findings, skipped, root));
-        var topFolders = usageByTopFolder.OrderByDescending(entry => entry.Value).Take(5).Select(entry => new FolderUsage(entry.Key, entry.Value)).ToList();
-        return new ScanSummary(visited, findings, skipped, bytesVisited, topFolders);
+                    string? usersFolder = null;
+                    foreach (var child in info.EnumerateDirectories())
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        Report(directory);
+                        if (directory == root && child.Name.Equals("Users", StringComparison.OrdinalIgnoreCase))
+                            usersFolder = child.FullName;
+                        else
+                            pending.Push((child.FullName, directory == root ? child.FullName : bucket));
+                    }
+                    if (usersFolder is not null)
+                        pending.Push((usersFolder, usersFolder));
+
+                    foreach (var file in info.EnumerateFiles())
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        Report(directory);
+                        try
+                        {
+                            if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
+                            {
+                                skipped++;
+                                continue;
+                            }
+
+                            var path = file.FullName;
+                            var size = file.Length;
+                            var modified = file.LastWriteTime;
+                            visited++;
+                            bytesVisited += size;
+                            usageByTopFolder[bucket] = usageByTopFolder.GetValueOrDefault(bucket) + size;
+
+                            if (size >= LargeFileThreshold)
+                            {
+                                onFinding(new AnalysisItem(path, size, modified, "Archivo grande"));
+                                findings++;
+                            }
+                            else if (modified < OldFileThreshold)
+                            {
+                                onFinding(new AnalysisItem(path, size, modified, "Archivo antiguo"));
+                                findings++;
+                            }
+
+                            if (inspectDuplicates && size >= MinimumDuplicateMiB * 1024L * 1024)
+                            {
+                                if (!candidatesBySize.TryGetValue(size, out var files))
+                                    candidatesBySize[size] = files = [];
+                                files.Add(path);
+                            }
+                        }
+                        catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
+
+                    }
+                }
+                catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
+            }
+
+            if (inspectDuplicates)
+            {
+                Report(root, checkingDuplicates: true, force: true);
+                await FindDuplicatesAsync(candidatesBySize, item =>
+                {
+                    onFinding(item);
+                    findings++;
+                }, path => Report(path, checkingDuplicates: true), () => skipped++, cancellationToken);
+            }
+        }
+        finally
+        {
+            Report(root, force: true);
+        }
     }
 
-    private static async Task<int> FindDuplicatesAsync(
+    private static async Task FindDuplicatesAsync(
         Dictionary<long, List<string>> candidatesBySize,
         Action<AnalysisItem> onFinding,
+        Action<string> report,
+        Action onSkipped,
         CancellationToken cancellationToken)
     {
-        var duplicates = 0;
+        var buffer = new byte[1024 * 1024];
         foreach (var group in candidatesBySize.Where(pair => pair.Value.Count > 1))
         {
             var byHash = new Dictionary<string, string>();
             foreach (var path in group.Value)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                report(path);
                 try
                 {
-                    var hash = await HashFileAsync(path, cancellationToken);
+                    var file = new FileInfo(path);
+                    if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Length != group.Key)
+                    {
+                        onSkipped();
+                        continue;
+                    }
+                    var modified = file.LastWriteTime;
+                    var hash = await HashFileAsync(path, buffer, report, cancellationToken);
+                    file.Refresh();
+                    if (file.Length != group.Key || file.LastWriteTime != modified)
+                    {
+                        onSkipped();
+                        continue;
+                    }
                     if (byHash.TryGetValue(hash, out var original))
                     {
-                        var file = new FileInfo(path);
-                        onFinding(new AnalysisItem(path, file.Length, file.LastWriteTime, "Duplicado confirmado", original));
-                        duplicates++;
+                        onFinding(new AnalysisItem(path, group.Key, modified, "Duplicado confirmado", original));
                     }
                     else
                     {
                         byHash[hash] = path;
                     }
                 }
-                catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { }
+                catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { onSkipped(); }
             }
         }
-        return duplicates;
     }
 
-    private static string GetTopFolder(string root, string path)
-    {
-        var relative = Path.GetRelativePath(root, path);
-        var firstPart = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        return string.IsNullOrWhiteSpace(firstPart) ? root : Path.Combine(root, firstPart);
-    }
+    public static bool IsAtDriveRoot(string fullPath) => string.Equals(
+        Path.TrimEndingDirectorySeparator(fullPath), Path.GetPathRoot(fullPath), StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)
+    private static async Task<string> HashFileAsync(
+        string path, byte[] buffer, Action<string> report, CancellationToken cancellationToken)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            bufferSize: 1024 * 1024, FileOptions.SequentialScan);
+            bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[1024 * 1024];
         int read;
         while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+        {
             hash.AppendData(buffer, 0, read);
+            report(path);
+        }
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
@@ -146,4 +204,3 @@ public sealed class DirectoryScanner
         NotSupportedException;
 }
 
-public sealed record ScanSummary(int FilesVisited, int Findings, int Skipped, long BytesVisited, IReadOnlyList<FolderUsage> TopFolders);

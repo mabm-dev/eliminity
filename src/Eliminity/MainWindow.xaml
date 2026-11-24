@@ -13,17 +13,31 @@
       <TextBlock Text="Eliminity" FontSize="28" FontWeight="SemiBold" />
       <TextBlock Text="Analiza el espacio ocupado sin modificar ningún archivo." Foreground="#555" Margin="0,4,0,18" />
       <DockPanel>
-        <TextBox x:Name="TargetPathBox" MinWidth="500" Padding="8" VerticalContentAlignment="Center" />
-        <Button Content="Elegir carpeta" Click="ChooseFolder_Click" Margin="8,0,0,0" />
-        <Button x:Name="AnalyzeButton" Content="Analizar" Click="Analyze_Click" Background="{StaticResource AccentBrush}" Foreground="White" />
-        <Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False" />
+        <Button DockPanel.Dock="Right" x:Name="ChooseFolderButton" Content="Elegir carpeta" Click="ChooseFolder_Click" Margin="8,0,0,0" />
+        <TextBox x:Name="TargetPathBox" Padding="8" VerticalContentAlignment="Center" />
       </DockPanel>
-      <CheckBox x:Name="DuplicatesCheckBox" Content="Comprobar duplicados (lee el contenido de candidatos del mismo tamaño)" Margin="0,12,0,0" />
+      <WrapPanel Margin="0,12,0,0">
+        <Button x:Name="AnalyzeButton" Content="Exploración rápida" Click="Analyze_Click" Background="{StaticResource AccentBrush}" Foreground="White" />
+        <Button x:Name="DuplicatesButton" Content="Buscar duplicados en esta carpeta" Click="Duplicates_Click" />
+        <Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False" />
+      </WrapPanel>
     </StackPanel>
     <Border Grid.Row="1" Margin="0,18,0,12" Padding="12" Background="#F4F6F8" CornerRadius="4">
       <StackPanel>
         <TextBlock x:Name="StatusText" Text="Elige una carpeta o una unidad para empezar." />
         <TextBlock x:Name="LocalSummaryText" Foreground="#555" Margin="0,6,0,0" TextWrapping="Wrap" />
+        <DockPanel Margin="0,8,0,0">
+          <Button DockPanel.Dock="Right" x:Name="ExploreFolderButton" Content="Explorar subcarpeta" Click="ExploreFolder_Click" IsEnabled="False" />
+          <ComboBox x:Name="FolderSummaryBox" SelectedValuePath="Path" SelectionChanged="FolderSummary_SelectionChanged" AutomationProperties.Name="Subcarpetas principales por tamaño">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock>
+                  <Run Text="{Binding Path, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding SizeDisplay, Mode=OneWay}" />
+                </TextBlock>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </DockPanel>
         <ProgressBar x:Name="ProgressBar" Height="5" Margin="0,8,0,0" IsIndeterminate="False" />
       </StackPanel>
     </Border>

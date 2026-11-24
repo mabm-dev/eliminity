@@ -1,4 +1,5 @@
 using System.IO;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Windows;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ResultsGrid.ItemsSource = _results;
+        DuplicatesButton.ToolTip = $"Compara archivos de {DirectoryScanner.MinimumDuplicateMiB} MiB o más en una subcarpeta.";
         TargetPathBox.Text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
@@ -28,46 +30,99 @@ public partial class MainWindow : Window
             TargetPathBox.Text = dialog.FolderName;
     }
 
-    private async void Analyze_Click(object sender, RoutedEventArgs e)
+    private async void Analyze_Click(object sender, RoutedEventArgs e) => await AnalyzeAsync(false);
+
+    private async void Duplicates_Click(object sender, RoutedEventArgs e) => await AnalyzeAsync(true);
+
+    private async void ExploreFolder_Click(object sender, RoutedEventArgs e)
     {
+        if (FolderSummaryBox.SelectedItem is FolderUsage folder)
+        {
+            TargetPathBox.Text = folder.Path;
+            await AnalyzeAsync(false);
+        }
+    }
+
+    private void FolderSummary_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        if (ExploreFolderButton is { } button)
+            button.IsEnabled = _scanCancellation is null && FolderSummaryBox.SelectedItem is FolderUsage;
+    }
+
+    private async Task AnalyzeAsync(bool inspectDuplicates)
+    {
+        if (_scanCancellation is not null)
+            return;
+
         var target = TargetPathBox.Text.Trim();
         if (!Directory.Exists(target))
         {
             MessageBox.Show("La carpeta indicada no existe o no está disponible.", "Eliminity", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
+        target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target));
+        if (inspectDuplicates && DirectoryScanner.IsAtDriveRoot(target))
+        {
+            MessageBox.Show($"Elige una subcarpeta para buscar duplicados. Se comparan candidatos desde {DirectoryScanner.MinimumDuplicateMiB} MiB.",
+                "Eliminity", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
 
         _results.Clear();
-        _scanCancellation = new CancellationTokenSource();
-        var inspectDuplicates = DuplicatesCheckBox.IsChecked == true;
+        FolderSummaryBox.ItemsSource = null;
+        SummaryText.Text = "";
+        LocalSummaryText.Text = "Resumen parcial · calculando tamaños por carpeta…";
+        StatusText.Text = "Explorando metadatos…";
+        using var cancellation = new CancellationTokenSource();
+        _scanCancellation = cancellation;
         SetScanning(true);
+        var findings = new ConcurrentQueue<AnalysisItem>();
+        void ShowFindings()
+        {
+            while (findings.TryDequeue(out var item))
+                _results.Add(item);
+        }
+
         var progress = new Progress<ScanProgress>(value =>
         {
-            StatusText.Text = $"Revisando {value.FilesVisited:N0} archivos · {value.Findings:N0} hallazgos · {value.Skipped:N0} omitidos\n{value.CurrentPath}";
+            if (_scanCancellation != cancellation)
+                return;
+            ShowFindings();
+            var phase = value.CheckingDuplicates ? "Comparando duplicados" : "Explorando metadatos";
+            StatusText.Text = $"{phase} · {value.CurrentPath}";
+            var measured = new FolderUsage(target, value.BytesVisited);
+            SummaryText.Text = $"{value.FilesVisited:N0} archivos · {measured.SizeDisplay} · {value.Findings:N0} hallazgos · {value.Skipped:N0} omisiones";
+            var selectedPath = FolderSummaryBox.SelectedValue;
+            var folders = value.TopFolders;
+            FolderSummaryBox.ItemsSource = folders;
+            FolderSummaryBox.SelectedValue = selectedPath;
+            if (FolderSummaryBox.SelectedIndex < 0 && folders.Count > 0)
+                FolderSummaryBox.SelectedIndex = 0;
         });
 
         try
         {
             var scanner = new DirectoryScanner();
-            var summary = await Task.Run(() => scanner.ScanAsync(
+            await Task.Run(() => scanner.ScanAsync(
                 target,
                 inspectDuplicates,
                 progress,
-                item => Dispatcher.Invoke(() => _results.Add(item)),
-                _scanCancellation.Token));
-            SummaryText.Text = $"{summary.FilesVisited:N0} archivos revisados · {summary.BytesVisited / (double)(1L << 30):N2} GB leídos · {summary.Findings:N0} hallazgos · {summary.Skipped:N0} omitidos";
-            LocalSummaryText.Text = summary.TopFolders.Count == 0
-                ? "Sin archivos legibles para resumir."
-                : $"Mayores grupos locales: {string.Join(" · ", summary.TopFolders.Select(folder => $"{folder.Path} ({folder.SizeDisplay})"))}";
-            StatusText.Text = "Análisis completado. Los resultados son de solo lectura.";
+                findings.Enqueue,
+                cancellation.Token));
+            StatusText.Text = "Análisis completado.";
+            LocalSummaryText.Text = FolderSummaryBox.HasItems
+                ? "Subcarpetas principales por tamaño contabilizado."
+                : "No hay subcarpetas con archivos contabilizados.";
         }
         catch (OperationCanceledException)
         {
             StatusText.Text = "Análisis detenido. Los resultados mostrados son parciales.";
+            LocalSummaryText.Text = "Resumen parcial por subcarpeta.";
         }
         catch (Exception exception)
         {
             StatusText.Text = "El análisis se detuvo por un error. Los resultados mostrados son parciales.";
+            LocalSummaryText.Text = "Resumen parcial por subcarpeta.";
             MessageBox.Show(
                 $"Eliminity no pudo continuar el análisis.\n\n{exception.Message}",
                 "Error durante el análisis",
@@ -76,7 +131,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _scanCancellation.Dispose();
+            ShowFindings();
             _scanCancellation = null;
             SetScanning(false);
         }
@@ -117,7 +172,9 @@ public partial class MainWindow : Window
         try
         {
             var imported = new ProjectConsultationService().Import(dialog.Value, _pendingQueries);
-            var item = _results.First(result => result.ElementId == imported.ElementId);
+            var item = _results.FirstOrDefault(result => result.ElementId == imported.ElementId);
+            if (item is null)
+                throw new JsonException("El elemento no aparece en el análisis actual. Vuelve a explorar su carpeta para importar la respuesta.");
             item.ReviewStatus = imported.Dictamen == "necesario" ? "Conservar" : imported.Dictamen;
             item.Evidence = imported.Evidence;
             ResultsGrid.Items.Refresh();
@@ -134,6 +191,10 @@ public partial class MainWindow : Window
         AnalyzeButton.IsEnabled = !scanning;
         StopButton.IsEnabled = scanning;
         ProgressBar.IsIndeterminate = scanning;
-        DuplicatesCheckBox.IsEnabled = !scanning;
+        DuplicatesButton.IsEnabled = !scanning;
+        ChooseFolderButton.IsEnabled = !scanning;
+        TargetPathBox.IsEnabled = !scanning;
+        FolderSummaryBox.IsEnabled = !scanning;
+        ExploreFolderButton.IsEnabled = !scanning && FolderSummaryBox.SelectedItem is FolderUsage;
     }
 }
