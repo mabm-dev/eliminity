@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using Eliminity.Models;
 
@@ -36,10 +37,13 @@ public sealed class ProjectConsultationService
 public sealed class ImportedAssessment
 {
     public int Version { get; set; }
+    [JsonPropertyName("consulta_id")]
     public string QueryId { get; set; } = "";
+    [JsonPropertyName("elemento_id")]
     public string ElementId { get; set; } = "";
     public string Project { get; set; } = "";
     public string Dictamen { get; set; } = "";
     public string Evidence { get; set; } = "";
+    [JsonPropertyName("referencias")]
     public List<string> References { get; set; } = [];
 }
