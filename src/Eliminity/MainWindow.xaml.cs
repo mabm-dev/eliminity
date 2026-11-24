@@ -59,6 +59,15 @@ public partial class MainWindow : Window
         {
             StatusText.Text = "Análisis detenido. Los resultados mostrados son parciales.";
         }
+        catch (Exception exception)
+        {
+            StatusText.Text = "El análisis se detuvo por un error. Los resultados mostrados son parciales.";
+            MessageBox.Show(
+                $"Eliminity no pudo continuar el análisis.\n\n{exception.Message}",
+                "Error durante el análisis",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
         finally
         {
             _scanCancellation.Dispose();

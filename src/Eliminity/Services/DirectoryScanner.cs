@@ -64,15 +64,13 @@ public sealed class DirectoryScanner
                             files.Add(path);
                         }
                     }
-                    catch (UnauthorizedAccessException) { skipped++; }
-                    catch (IOException) { skipped++; }
+                    catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
 
                     if (visited % 100 == 0)
                         progress?.Report(new ScanProgress(visited, findings, skipped, path));
                 }
             }
-            catch (UnauthorizedAccessException) { skipped++; }
-            catch (IOException) { skipped++; }
+            catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
         }
 
         if (inspectDuplicates)
@@ -106,8 +104,7 @@ public sealed class DirectoryScanner
                         byHash[hash] = path;
                     }
                 }
-                catch (UnauthorizedAccessException) { }
-                catch (IOException) { }
+                catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { }
             }
         }
     }
@@ -123,6 +120,13 @@ public sealed class DirectoryScanner
             hash.AppendData(buffer, 0, read);
         return Convert.ToHexString(hash.GetHashAndReset());
     }
+
+    private static bool IsRecoverableFileSystemError(Exception exception) => exception is
+        UnauthorizedAccessException or
+        IOException or
+        System.Security.SecurityException or
+        ArgumentException or
+        NotSupportedException;
 }
 
 public sealed record ScanSummary(int FilesVisited, int Findings, int Skipped);
