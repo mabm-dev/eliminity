@@ -45,3 +45,7 @@ Si cualquier proyecto confirma una dependencia, destacar **Conservar** y mostrar
 ## Primer entregable para la nueva sesión
 
 Construir primero un recorrido local de principio a fin: seleccionar una unidad, analizar, detener, revisar hallazgos, copiar una ruta y consultar e importar una valoración. Elegir la tecnología teniendo en cuenta el empaquetado portátil para Windows. Antes de probar un disco completo, verificar con una carpeta de prueba que contenga duplicados conocidos, archivos con el mismo nombre pero distinto contenido y referencias de dos proyectos a copias diferentes. Comprobar que detener el análisis libera los archivos y que la herramienta deja intacto su contenido.
+
+## Estado de implementación
+
+La primera base está hecha con **C# + WPF (.NET 8)**. Incluye análisis local de una carpeta o unidad, cancelación, hallazgos parciales, omisiones de acceso, copia de rutas y comprobación opcional de duplicados por SHA-256. La hoja de ruta de los siguientes cortes está en [docs/roadmap.md](docs/roadmap.md).
