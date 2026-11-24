@@ -37,6 +37,7 @@ public partial class MainWindow : Window
 
         _results.Clear();
         _scanCancellation = new CancellationTokenSource();
+        var inspectDuplicates = DuplicatesCheckBox.IsChecked == true;
         SetScanning(true);
         var progress = new Progress<ScanProgress>(value =>
         {
@@ -48,7 +49,7 @@ public partial class MainWindow : Window
             var scanner = new DirectoryScanner();
             var summary = await Task.Run(() => scanner.ScanAsync(
                 target,
-                DuplicatesCheckBox.IsChecked == true,
+                inspectDuplicates,
                 progress,
                 item => Dispatcher.Invoke(() => _results.Add(item)),
                 _scanCancellation.Token));
