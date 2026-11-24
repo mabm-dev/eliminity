@@ -22,6 +22,8 @@ public sealed class DirectoryScanner
         var visited = 0;
         var skipped = 0;
         var findings = 0;
+        long bytesVisited = 0;
+        var usageByTopFolder = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
         while (pending.Count > 0)
         {
@@ -45,6 +47,10 @@ public sealed class DirectoryScanner
                         var file = new FileInfo(path);
                         if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
                             continue;
+
+                        bytesVisited += file.Length;
+                        var bucket = GetTopFolder(root, path);
+                        usageByTopFolder[bucket] = usageByTopFolder.GetValueOrDefault(bucket) + file.Length;
 
                         if (file.Length >= LargeFileThreshold)
                         {
@@ -74,17 +80,19 @@ public sealed class DirectoryScanner
         }
 
         if (inspectDuplicates)
-            await FindDuplicatesAsync(candidatesBySize, onFinding, cancellationToken);
+            findings += await FindDuplicatesAsync(candidatesBySize, onFinding, cancellationToken);
 
         progress?.Report(new ScanProgress(visited, findings, skipped, root));
-        return new ScanSummary(visited, findings, skipped);
+        var topFolders = usageByTopFolder.OrderByDescending(entry => entry.Value).Take(5).Select(entry => new FolderUsage(entry.Key, entry.Value)).ToList();
+        return new ScanSummary(visited, findings, skipped, bytesVisited, topFolders);
     }
 
-    private static async Task FindDuplicatesAsync(
+    private static async Task<int> FindDuplicatesAsync(
         Dictionary<long, List<string>> candidatesBySize,
         Action<AnalysisItem> onFinding,
         CancellationToken cancellationToken)
     {
+        var duplicates = 0;
         foreach (var group in candidatesBySize.Where(pair => pair.Value.Count > 1))
         {
             var byHash = new Dictionary<string, string>();
@@ -98,6 +106,7 @@ public sealed class DirectoryScanner
                     {
                         var file = new FileInfo(path);
                         onFinding(new AnalysisItem(path, file.Length, file.LastWriteTime, "Duplicado confirmado", original));
+                        duplicates++;
                     }
                     else
                     {
@@ -107,6 +116,14 @@ public sealed class DirectoryScanner
                 catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { }
             }
         }
+        return duplicates;
+    }
+
+    private static string GetTopFolder(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+        var firstPart = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return string.IsNullOrWhiteSpace(firstPart) ? root : Path.Combine(root, firstPart);
     }
 
     private static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)
@@ -129,4 +146,4 @@ public sealed class DirectoryScanner
         NotSupportedException;
 }
 
-public sealed record ScanSummary(int FilesVisited, int Findings, int Skipped);
+public sealed record ScanSummary(int FilesVisited, int Findings, int Skipped, long BytesVisited, IReadOnlyList<FolderUsage> TopFolders);

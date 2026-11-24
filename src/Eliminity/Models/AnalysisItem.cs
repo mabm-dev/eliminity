@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Eliminity.Models;
 
 public sealed record AnalysisItem(
@@ -7,6 +10,10 @@ public sealed record AnalysisItem(
     string Finding,
     string? DuplicateOf = null)
 {
+    public string ElementId { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path))).ToLowerInvariant()[..16];
+    public string ReviewStatus { get; set; } = "Sin revisar";
+    public string? Evidence { get; set; }
+
     public string SizeDisplay => SizeBytes switch
     {
         >= 1L << 30 => $"{SizeBytes / (double)(1L << 30):N2} GB",

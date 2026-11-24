@@ -1,0 +1,11 @@
+namespace Eliminity.Models;
+
+public sealed record FolderUsage(string Path, long SizeBytes)
+{
+    public string SizeDisplay => SizeBytes switch
+    {
+        >= 1L << 30 => $"{SizeBytes / (double)(1L << 30):N2} GB",
+        >= 1L << 20 => $"{SizeBytes / (double)(1L << 20):N1} MB",
+        _ => $"{SizeBytes / (double)(1L << 10):N1} KB"
+    };
+}
