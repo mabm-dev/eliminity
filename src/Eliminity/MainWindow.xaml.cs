@@ -148,12 +148,12 @@ public partial class MainWindow : Window
     private void FolderSummary_SelectionChanged(object sender, RoutedEventArgs e)
     {
         if (ExploreFolderButton is { } button)
-            button.IsEnabled = _scanCancellation is null && FolderSummaryBox.SelectedItem is FolderUsage;
+            button.IsEnabled = _scanCancellation is null && !_reportBusy && FolderSummaryBox.SelectedItem is FolderUsage;
     }
 
     private async Task AnalyzeAsync(bool inspectDuplicates)
     {
-        if (_scanCancellation is not null)
+        if (_scanCancellation is not null || _reportBusy)
             return;
 
         var target = TargetPathBox.Text.Trim();
@@ -175,6 +175,9 @@ public partial class MainWindow : Window
         _fileSearchCancellation?.Cancel();
         _fileSearchCancellation = null;
         _scanIndex = null;
+        _scanDate = DateTimeOffset.Now;
+        _scanIsPartial = true;
+        _lastProgress = null;
         ExplorerTab.IsEnabled = false;
         ResultsTabs.SelectedIndex = 0;
         IndexedFilesGrid.ItemsSource = null;
@@ -198,11 +201,11 @@ public partial class MainWindow : Window
         {
             if (_scanCancellation != cancellation)
                 return;
+            _lastProgress = value;
             ShowFindings();
             var phase = value.CheckingDuplicates ? "Comparando duplicados" : "Explorando metadatos";
             StatusText.Text = $"{phase} · {value.CurrentPath}";
-            var measured = new FolderUsage(target, value.BytesVisited);
-            SummaryText.Text = $"{value.FilesVisited:N0} archivos · {measured.SizeDisplay} · {value.Findings:N0} hallazgos · {value.Skipped:N0} omisiones";
+            ShowTotals(target, value.FilesVisited, value.BytesVisited, value.Findings, value.Skipped);
             var selectedPath = FolderSummaryBox.SelectedValue;
             var folders = value.TopFolders;
             FolderSummaryBox.ItemsSource = folders;
@@ -221,6 +224,7 @@ public partial class MainWindow : Window
                 findings.Enqueue,
                 cancellation.Token,
                 index));
+            _scanIsPartial = false;
             StatusText.Text = "Análisis completado.";
             LocalSummaryText.Text = FolderSummaryBox.HasItems
                 ? "Subcarpetas principales por tamaño contabilizado."
@@ -262,6 +266,8 @@ public partial class MainWindow : Window
 
     private void CopyProjectQuery_Click(object sender, RoutedEventArgs e)
     {
+        if (_reportBusy)
+            return;
         var selected = ActiveFilesGrid.SelectedItems.Cast<AnalysisItem>().ToList();
         if (selected.Count == 0)
         {
@@ -280,6 +286,8 @@ public partial class MainWindow : Window
 
     private void ImportResponse_Click(object sender, RoutedEventArgs e)
     {
+        if (_reportBusy)
+            return;
         var dialog = new TextInputDialog("Importar respuesta", "Pega una respuesta JSON generada a partir de una consulta de Eliminity:", multiline: true) { Owner = this };
         if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(dialog.Value))
             return;
@@ -310,13 +318,16 @@ public partial class MainWindow : Window
 
     private void SetScanning(bool scanning)
     {
-        AnalyzeButton.IsEnabled = !scanning;
+        var idle = !scanning && !_reportBusy;
+        AnalyzeButton.IsEnabled = idle;
         StopButton.IsEnabled = scanning;
         ProgressBar.IsIndeterminate = scanning;
-        DuplicatesButton.IsEnabled = !scanning;
-        ChooseFolderButton.IsEnabled = !scanning;
-        TargetPathBox.IsEnabled = !scanning;
-        FolderSummaryBox.IsEnabled = !scanning;
-        ExploreFolderButton.IsEnabled = !scanning && FolderSummaryBox.SelectedItem is FolderUsage;
+        DuplicatesButton.IsEnabled = idle;
+        ChooseFolderButton.IsEnabled = idle;
+        TargetPathBox.IsEnabled = idle;
+        FolderSummaryBox.IsEnabled = idle;
+        ExploreFolderButton.IsEnabled = idle && FolderSummaryBox.SelectedItem is FolderUsage;
+        SaveReportButton.IsEnabled = idle && _scanIndex is not null;
+        OpenReportButton.IsEnabled = idle;
     }
 }

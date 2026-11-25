@@ -1,0 +1,131 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using Eliminity.Models;
+using Eliminity.Services;
+using Microsoft.Win32;
+
+namespace Eliminity;
+
+public partial class MainWindow
+{
+    private const string ReportFilter = "Análisis de Eliminity (*.eliminity)|*.eliminity";
+    private bool _reportBusy;
+    private DateTimeOffset _scanDate;
+    private bool _scanIsPartial;
+    private ScanProgress? _lastProgress;
+
+    private async void SaveReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reportBusy || _scanIndex is not { } index)
+            return;
+        var dialog = new SaveFileDialog
+        {
+            Title = "Guardar análisis local",
+            Filter = ReportFilter,
+            DefaultExt = ".eliminity",
+            FileName = $"Eliminity-{_scanDate:yyyy-MM-dd-HHmm}.eliminity"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var view = new ScanReportView(_explorerPath ?? index.Root, _filters.Extension,
+            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected);
+        var data = new ScanReportData(_scanDate, _scanIsPartial, _lastProgress?.FilesVisited ?? 0,
+            _lastProgress?.BytesVisited ?? 0, _lastProgress?.Skipped ?? 0,
+            _results.ToArray(), _pendingQueries.Values.ToArray(), new(_reviews), view);
+        var previousStatus = StatusText.Text;
+        SetReportBusy(true, "Guardando análisis…");
+        try
+        {
+            await Task.Run(() => ScanReportStore.Save(dialog.FileName, index, data));
+            StatusText.Text = $"Análisis {(_scanIsPartial ? "parcial" : "completo")} guardado · {Path.GetFileName(dialog.FileName)}";
+        }
+        catch (Exception exception) when (IsReportError(exception))
+        {
+            StatusText.Text = previousStatus;
+            MessageBox.Show(this, exception.Message, "No se pudo guardar el análisis", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            SetReportBusy(false);
+        }
+    }
+
+    private async void OpenReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reportBusy || _scanCancellation is not null)
+            return;
+        var dialog = new OpenFileDialog { Title = "Abrir análisis local", Filter = ReportFilter };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        var previousStatus = StatusText.Text;
+        SetReportBusy(true, "Abriendo análisis guardado…");
+        try
+        {
+            var (index, data) = await Task.Run(() => ScanReportStore.Open(dialog.FileName));
+            _fileSearchCancellation?.Cancel();
+            _fileSearchCancellation = null;
+            _scanIndex = index;
+            _scanDate = data.ScanDate;
+            _scanIsPartial = data.IsPartial;
+            _results.Clear();
+            foreach (var item in data.Findings)
+                _results.Add(item);
+            _pendingQueries.Clear();
+            foreach (var query in data.Queries)
+                _pendingQueries[query.QueryId] = query;
+            _reviews.Clear();
+            foreach (var review in data.Reviews)
+                _reviews[review.Key] = review.Value;
+
+            TargetPathBox.Text = index.Root;
+            var topFolders = index.GetChildren(index.Root).Take(5).ToArray();
+            FolderSummaryBox.ItemsSource = topFolders;
+            FolderSummaryBox.SelectedIndex = topFolders.Length > 0 ? 0 : -1;
+            _lastProgress = new ScanProgress(data.FilesVisited, data.Findings.Length, data.Skipped,
+                data.BytesVisited, index.Root, false, topFolders);
+            ShowTotals(index.Root, data.FilesVisited, data.BytesVisited, data.Findings.Length, data.Skipped);
+            LocalSummaryText.Text = data.IsPartial ? "Resumen parcial por subcarpeta." : "Subcarpetas principales por tamaño contabilizado.";
+            StatusText.Text = $"Análisis {(data.IsPartial ? "parcial" : "completo")} del {data.ScanDate.LocalDateTime:g}";
+
+            var view = data.View;
+            _filters = (view.Extension, view.MinimumMiB, view.Before);
+            ExtensionBox.Text = view.Extension;
+            MinimumSizeBox.Text = view.MinimumMiB == 0 ? "" : view.MinimumMiB.ToString(CultureInfo.CurrentCulture);
+            BeforeDateBox.SelectedDate = view.Before;
+            ExplorerTab.IsEnabled = true;
+            ResultsTabs.SelectedIndex = view.ExplorerSelected ? 1 : 0;
+            await OpenIndexedFolderAsync(view.Folder);
+        }
+        catch (Exception exception) when (IsReportError(exception))
+        {
+            StatusText.Text = previousStatus;
+            MessageBox.Show(this, exception.Message, "No se pudo abrir el análisis", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            SetReportBusy(false);
+        }
+    }
+
+    private void SetReportBusy(bool busy, string? status = null)
+    {
+        _reportBusy = busy;
+        if (status is not null)
+            StatusText.Text = status;
+        SetScanning(false);
+        ProgressBar.IsIndeterminate = busy;
+    }
+
+    private void ShowTotals(string root, int files, long bytes, int findings, int skipped)
+    {
+        var measured = new FolderUsage(root, bytes);
+        SummaryText.Text = $"{files:N0} archivos · {measured.SizeDisplay} · {findings:N0} hallazgos · {skipped:N0} omisiones";
+    }
+
+    private static bool IsReportError(Exception exception) => exception is IOException or UnauthorizedAccessException
+        or InvalidDataException or JsonException or ArgumentException or NotSupportedException or FormatException;
+}

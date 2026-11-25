@@ -18,7 +18,7 @@ public sealed class ScanIndex
 
     public void AddFolder(string path, string? parent)
     {
-        var folder = new Folder(path);
+        var folder = new Folder(path, _discovered.Count);
         if (!_folders.TryAdd(path, folder))
             return;
         _discovered.Add(folder);
@@ -50,6 +50,79 @@ public sealed class ScanIndex
         .OrderByDescending(folder => folder.Size)
         .ThenBy(folder => folder.Path, StringComparer.OrdinalIgnoreCase)
         .Select(folder => new FolderUsage(folder.Path, folder.Size));
+
+    internal bool ContainsFolder(string path) => _folders.ContainsKey(path);
+
+    internal void WriteTo(BinaryWriter writer)
+    {
+        writer.Write(Root);
+        writer.Write(_discovered.Count);
+        foreach (var folder in _discovered)
+        {
+            if (folder.Parent is { } parent)
+            {
+                writer.Write(parent.Id);
+                writer.Write(Path.GetFileName(folder.Path));
+            }
+            writer.Write(folder.Files.Count);
+            foreach (var file in folder.Files)
+            {
+                writer.Write(file.Name);
+                writer.Write(file.Size);
+                writer.Write(file.Modified.ToBinary());
+            }
+        }
+    }
+
+    internal static ScanIndex ReadFrom(BinaryReader reader)
+    {
+        var root = reader.ReadString();
+        if (!Path.IsPathFullyQualified(root) || Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) != root)
+            throw new InvalidDataException("La ruta raíz del informe no es válida.");
+
+        var index = new ScanIndex(root);
+        var folders = reader.ReadInt32();
+        if (folders < 1)
+            throw new InvalidDataException("El informe no contiene una carpeta raíz.");
+
+        for (var i = 0; i < folders; i++)
+        {
+            var path = root;
+            if (i != 0)
+            {
+                var parentId = reader.ReadInt32();
+                if (parentId < 0 || parentId >= i)
+                    throw new InvalidDataException("La jerarquía de carpetas del informe no es válida.");
+                var parent = index._discovered[parentId].Path;
+                path = Path.Combine(parent, ReadName(reader));
+                if (index.ContainsFolder(path))
+                    throw new InvalidDataException("El informe contiene una carpeta repetida.");
+                index.AddFolder(path, parent);
+            }
+
+            var files = reader.ReadInt32();
+            if (files < 0)
+                throw new InvalidDataException("El número de archivos del informe no es válido.");
+            for (var j = 0; j < files; j++)
+            {
+                var name = ReadName(reader);
+                var size = reader.ReadInt64();
+                if (size < 0)
+                    throw new InvalidDataException("El informe contiene un tamaño de archivo no válido.");
+                index.AddFile(path, name, size, DateTime.FromBinary(reader.ReadInt64()));
+            }
+        }
+        index.Complete();
+        return index;
+    }
+
+    private static string ReadName(BinaryReader reader)
+    {
+        var name = reader.ReadString();
+        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException("El informe contiene un nombre de archivo o carpeta no válido.");
+        return name;
+    }
 
     public FileSearchResult Search(string path, string extension, double minimumMiB,
         DateTime? modifiedBefore, CancellationToken cancellationToken)
@@ -84,8 +157,9 @@ public sealed class ScanIndex
         return new FileSearchResult(matches, rows);
     }
 
-    private sealed class Folder(string path)
+    private sealed class Folder(string path, int id)
     {
+        public int Id { get; } = id;
         public string Path { get; } = path;
         public Folder? Parent { get; set; }
         public List<Folder> Children { get; } = [];
