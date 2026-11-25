@@ -35,6 +35,8 @@ public partial class MainWindow : Window
         ResultsGrid.ItemsSource = _results;
         DuplicateMinimumBox.Text = DirectoryScanner.DefaultDuplicateMiB.ToString(CultureInfo.CurrentCulture);
         RebuildDuplicateGroups();
+        HomeTab.IsSelected = true;
+        Loaded += async (_, _) => await LoadRecentReportsAsync();
         Closing += (_, args) => args.Cancel = _reportBusy || !ConfirmDiscardManualChanges();
         TargetPathBox.Text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
@@ -198,7 +200,7 @@ public partial class MainWindow : Window
         _scanIsPartial = true;
         _lastProgress = null;
         ExplorerTab.IsEnabled = false;
-        ResultsTabs.SelectedIndex = 0;
+        FindingsTab.IsSelected = true;
         IndexedFilesGrid.ItemsSource = null;
         IndexedFoldersGrid.ItemsSource = null;
         FolderSummaryBox.ItemsSource = null;
@@ -351,7 +353,7 @@ public partial class MainWindow : Window
 
     private void SetScanning(bool scanning)
     {
-        var idle = !scanning && !_reportBusy;
+        var idle = !scanning && !_reportBusy && !_recentBusy;
         AnalyzeButton.IsEnabled = idle;
         StopButton.IsEnabled = scanning;
         ProgressBar.IsIndeterminate = scanning;
@@ -364,5 +366,6 @@ public partial class MainWindow : Window
         SaveReportButton.IsEnabled = idle && _scanIndex is not null;
         OpenReportButton.IsEnabled = idle;
         CompareReportsButton.IsEnabled = idle;
+        UpdateRecentButtons();
     }
 }

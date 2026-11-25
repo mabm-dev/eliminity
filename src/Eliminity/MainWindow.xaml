@@ -47,7 +47,29 @@
       </StackPanel>
     </Border>
     <TabControl Grid.Row="2" x:Name="ResultsTabs">
-      <TabItem Header="Hallazgos">
+      <TabItem x:Name="HomeTab" Header="Inicio">
+        <DockPanel Margin="12">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock Text="Análisis recientes" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock x:Name="RecentStatusText" Margin="0,4,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <Button x:Name="ContinueReviewButton" Content="Continuar revisión" Click="ContinueReview_Click" IsEnabled="False" />
+            <Button x:Name="ForgetRecentButton" Content="Quitar de recientes" Click="ForgetRecent_Click" IsEnabled="False" />
+          </WrapPanel>
+          <DataGrid x:Name="RecentReportsGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Single" SelectionChanged="RecentSelection_Changed">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Informe" Binding="{Binding Name}" Width="180" />
+              <DataGridTextColumn Header="Ubicación analizada" Binding="{Binding Root}" Width="*" />
+              <DataGridTextColumn Header="Fecha" Binding="{Binding ScanDateDisplay}" SortMemberPath="ScanDate" Width="135" />
+              <DataGridTextColumn Header="Recorrido" Binding="{Binding Coverage}" Width="90" />
+              <DataGridTextColumn Header="Pendientes" Binding="{Binding Pending}" Width="85" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
+      <TabItem x:Name="FindingsTab" Header="Hallazgos">
         <DataGrid x:Name="ResultsGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Extended">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Hallazgo" Binding="{Binding Finding}" Width="150" />
@@ -148,6 +170,15 @@
     <StackPanel Grid.Row="3" Margin="0,12,0,0">
       <TextBlock x:Name="SummaryText" Margin="0,0,0,6" Foreground="#555" />
       <WrapPanel>
+        <WrapPanel.Style>
+          <Style TargetType="WrapPanel">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsSelected, ElementName=HomeTab}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </WrapPanel.Style>
         <Button Content="Marcar revisión…" Click="MarkReview_Click" />
         <Button Content="Abrir ubicación" Click="OpenFileLocation_Click" />
         <Button Content="Copiar ruta" Click="CopyPath_Click" />

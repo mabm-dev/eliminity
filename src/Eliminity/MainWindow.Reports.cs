@@ -31,7 +31,8 @@ public partial class MainWindow
             return;
 
         var view = new ScanReportView(_explorerPath ?? index.Root, _filters.Extension,
-            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected, ReviewTab.IsSelected);
+            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected, ReviewTab.IsSelected,
+            (ReviewGrid.SelectedItem as ManualReview)?.File.ElementId);
         var data = new ScanReportData(_scanDate, _scanIsPartial, _lastProgress?.FilesVisited ?? 0,
             _lastProgress?.BytesVisited ?? 0, _lastProgress?.Skipped ?? 0,
             _results.ToArray(), _pendingQueries.Values.ToArray(),
@@ -44,6 +45,7 @@ public partial class MainWindow
             await Task.Run(() => ScanReportStore.Save(dialog.FileName, index, data));
             _manualReviewsDirty = false;
             StatusText.Text = $"Análisis {(_scanIsPartial ? "parcial" : "completo")} guardado · {Path.GetFileName(dialog.FileName)}";
+            await RememberRecentReportAsync(dialog.FileName, index.Root, data);
         }
         catch (Exception exception) when (IsReportError(exception))
         {
@@ -61,14 +63,20 @@ public partial class MainWindow
         if (_reportBusy || _scanCancellation is not null)
             return;
         var dialog = new OpenFileDialog { Title = "Abrir análisis local", Filter = ReportFilter };
-        if (dialog.ShowDialog(this) != true || !ConfirmDiscardManualChanges())
+        if (dialog.ShowDialog(this) != true)
             return;
+        await OpenReportAsync(dialog.FileName);
+    }
 
+    private async Task OpenReportAsync(string path)
+    {
+        if (_reportBusy || _scanCancellation is not null || !ConfirmDiscardManualChanges())
+            return;
         var previousStatus = StatusText.Text;
         SetReportBusy(true, "Abriendo análisis guardado…");
         try
         {
-            var (index, data) = await Task.Run(() => ScanReportStore.Open(dialog.FileName));
+            var (index, data) = await Task.Run(() => ScanReportStore.Open(path));
             _fileSearchCancellation?.Cancel();
             _fileSearchCancellation = null;
             _scanIndex = index;
@@ -108,16 +116,22 @@ public partial class MainWindow
             BeforeDateBox.SelectedDate = view.Before;
             ExplorerTab.IsEnabled = true;
             RebuildDuplicateGroups();
-            if (view.ReviewSelected)
-                ReviewTab.IsSelected = true;
-            else
-                ResultsTabs.SelectedIndex = view.DuplicatesSelected ? 2 : view.ExplorerSelected ? 1 : 0;
+            var tab = view.ReviewSelected ? ReviewTab : view.DuplicatesSelected ? DuplicatesTab :
+                view.ExplorerSelected ? ExplorerTab : FindingsTab;
+            tab.IsSelected = true;
+            if (view.SelectedReviewId is { } selectedId)
+                ReviewGrid.SelectedItem = ReviewGrid.Items.OfType<ManualReview>()
+                    .FirstOrDefault(review => review.File.ElementId == selectedId);
             await OpenIndexedFolderAsync(view.Folder);
+            await RememberRecentReportAsync(path, index.Root, data);
         }
         catch (Exception exception) when (IsReportError(exception))
         {
             StatusText.Text = previousStatus;
-            MessageBox.Show(this, exception.Message, "No se pudo abrir el análisis", MessageBoxButton.OK, MessageBoxImage.Warning);
+            var message = exception is FileNotFoundException or DirectoryNotFoundException
+                ? "El informe ya no está en esa ubicación. Si lo moviste, búscalo con Abrir análisis. Puedes quitar esta entrada de recientes."
+                : exception.Message;
+            MessageBox.Show(this, message, "No se pudo abrir el análisis", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {

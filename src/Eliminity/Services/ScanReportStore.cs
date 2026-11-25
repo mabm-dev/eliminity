@@ -72,4 +72,4 @@ internal sealed record ScanReportData(
 
 internal sealed record ScanReportView(
     string Folder, string Extension, double MinimumMiB, DateTime? Before, bool ExplorerSelected,
-    bool DuplicatesSelected = false, bool ReviewSelected = false);
+    bool DuplicatesSelected = false, bool ReviewSelected = false, string? SelectedReviewId = null);
