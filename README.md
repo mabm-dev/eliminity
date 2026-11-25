@@ -48,4 +48,12 @@ Construir primero un recorrido local de principio a fin: seleccionar una unidad,
 
 ## Estado de implementación
 
+En Windows x64, abre el ejecutable portátil `Eliminity.exe` con doble clic. Incluye .NET. Para generarlo desde el código:
+
+```powershell
+dotnet publish src/Eliminity/Eliminity.csproj -c Release -p:PublishProfile=PortableWindowsX64
+```
+
+El ejecutable queda en `dist/portable`. Para revisar archivos, selecciónalos en **Hallazgos**, **Explorador** o **Duplicados** y pulsa **Marcar revisión…**. Encontrarás sus estados y notas en **Lista de revisión**. **Abrir ubicación** abre la carpeta en Windows y **Guardar análisis…** guarda la lista en el informe.
+
 La primera base está hecha con **C# + WPF (.NET 8)**. Incluye análisis local de una carpeta o unidad, cancelación, hallazgos parciales, omisiones de acceso, copia de rutas y comprobación opcional de duplicados por SHA-256. La hoja de ruta de los siguientes cortes está en [docs/roadmap.md](docs/roadmap.md).

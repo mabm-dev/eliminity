@@ -54,6 +54,7 @@
             <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
             <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="160" />
             <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="165" />
+            <DataGridTextColumn Header="Mi estado" Binding="{Binding ManualStatusDisplay}" Width="95" />
             <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
           </DataGrid.Columns>
         </DataGrid>
@@ -100,6 +101,7 @@
                   <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
                   <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="140" />
                   <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="120" />
+                  <DataGridTextColumn Header="Mi estado" Binding="{Binding ManualStatusDisplay}" Width="95" />
                   <DataGridTextColumn Header="Archivo" Binding="{Binding Path}" Width="*" />
                 </DataGrid.Columns>
               </DataGrid>
@@ -122,17 +124,37 @@
               <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="140" />
               <DataGridTextColumn Header="Enlaces" Binding="{Binding PhysicalLinkDisplay}" Width="120" />
               <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="125" />
+              <DataGridTextColumn Header="Mi estado" Binding="{Binding ManualStatusDisplay}" Width="95" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
+      <TabItem x:Name="ReviewTab" Header="Lista de revisión">
+        <DockPanel Margin="8">
+          <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap"
+                     Text="Añade archivos desde cualquier pestaña con Marcar revisión. Guarda el análisis para retomar la lista más adelante." />
+          <DataGrid x:Name="ReviewGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Extended">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Estado" Binding="{Binding State}" Width="100" />
+              <DataGridTextColumn Header="Archivo" Binding="{Binding Path}" Width="*" />
+              <DataGridTextColumn Header="Nota" Binding="{Binding Note}" Width="240" />
+              <DataGridTextColumn Header="Dictamen de IA" Binding="{Binding ProjectVerdict}" Width="140" />
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
       </TabItem>
     </TabControl>
-    <DockPanel Grid.Row="3" Margin="0,12,0,0">
-      <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Foreground="#555" />
-      <Button DockPanel.Dock="Right" Content="Importar respuesta" Click="ImportResponse_Click" />
-      <Button DockPanel.Dock="Right" Content="Ver evidencia" Click="ShowEvidence_Click" />
-      <Button DockPanel.Dock="Right" Content="Copiar consulta para proyecto" Click="CopyProjectQuery_Click" />
-      <Button DockPanel.Dock="Right" Content="Copiar ruta" Click="CopyPath_Click" />
-    </DockPanel>
+    <StackPanel Grid.Row="3" Margin="0,12,0,0">
+      <TextBlock x:Name="SummaryText" Margin="0,0,0,6" Foreground="#555" />
+      <WrapPanel>
+        <Button Content="Marcar revisión…" Click="MarkReview_Click" />
+        <Button Content="Abrir ubicación" Click="OpenFileLocation_Click" />
+        <Button Content="Copiar ruta" Click="CopyPath_Click" />
+        <Button Content="Copiar consulta para proyecto" Click="CopyProjectQuery_Click" />
+        <Button Content="Ver evidencia" Click="ShowEvidence_Click" />
+        <Button Content="Importar respuesta" Click="ImportResponse_Click" />
+      </WrapPanel>
+    </StackPanel>
   </Grid>
 </Window>

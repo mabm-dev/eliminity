@@ -13,6 +13,16 @@ public sealed record AnalysisItem(
     public string ElementId { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path))).ToLowerInvariant()[..16];
     public string ReviewStatus { get; set; } = "Sin revisar";
     public string? Evidence { get; set; }
+    public ManualReviewStatus? ManualStatus { get; set; }
+    public string ManualStatusDisplay => DisplayManualStatus(ManualStatus);
+
+    internal static string DisplayManualStatus(ManualReviewStatus? status) => status switch
+    {
+        ManualReviewStatus.Pending => "Pendiente",
+        ManualReviewStatus.Keep => "Conservar",
+        ManualReviewStatus.Reviewed => "Revisado",
+        _ => ""
+    };
     public PhysicalFile? PhysicalFile { get; init; }
     public string PhysicalLinkDisplay => PhysicalFile switch
     {
@@ -31,3 +41,12 @@ public sealed record AnalysisItem(
 }
 
 public sealed record PhysicalFile(string Id, uint LinkCount);
+
+public enum ManualReviewStatus { Pending, Keep, Reviewed }
+
+internal sealed record ManualReview(AnalysisItem File, ManualReviewStatus Status, string Note)
+{
+    public string Path => File.Path;
+    public string State => AnalysisItem.DisplayManualStatus(Status);
+    public string ProjectVerdict => File.ReviewStatus;
+}

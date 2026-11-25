@@ -18,7 +18,8 @@ internal sealed record DuplicateGroup(string Name, AnalysisItem[] Copies)
             var paths = file.Count();
             if (paths > linkCount || file.Any(copy => copy.PhysicalFile!.LinkCount != linkCount))
                 return null;
-            if (paths < linkCount || file.Any(copy => copy.ReviewStatus == "Conservar"))
+            if (paths < linkCount || file.Any(copy => copy.ReviewStatus == "Conservar" ||
+                copy.ManualStatus == ManualReviewStatus.Keep))
                 retained = true;
             else
                 removable++;

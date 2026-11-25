@@ -67,7 +67,7 @@ public partial class MainWindow
 
     private void ShowEvidence_Click(object sender, RoutedEventArgs e)
     {
-        if (ActiveFilesGrid.SelectedItem is not AnalysisItem item ||
+        if (SelectedFile is not { } item ||
             !_reviews.TryGetValue(item.ElementId, out var projects))
         {
             MessageBox.Show(this, "Selecciona un archivo con respuestas importadas.", "Evidencia por proyecto",

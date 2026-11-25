@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     {
         var tab when tab == ExplorerTab => IndexedFilesGrid,
         var tab when tab == DuplicatesTab => DuplicateFilesGrid,
+        var tab when tab == ReviewTab => ReviewGrid,
         _ => ResultsGrid
     };
 
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
         ResultsGrid.ItemsSource = _results;
         DuplicateMinimumBox.Text = DirectoryScanner.DefaultDuplicateMiB.ToString(CultureInfo.CurrentCulture);
         RebuildDuplicateGroups();
+        Closing += (_, args) => args.Cancel = _reportBusy || !ConfirmDiscardManualChanges();
         TargetPathBox.Text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
@@ -284,7 +286,7 @@ public partial class MainWindow : Window
 
     private void CopyPath_Click(object sender, RoutedEventArgs e)
     {
-        if (ActiveFilesGrid.SelectedItem is AnalysisItem item)
+        if (SelectedFile is { } item)
             Clipboard.SetText(item.Path);
     }
 
@@ -292,7 +294,7 @@ public partial class MainWindow : Window
     {
         if (_reportBusy)
             return;
-        var selected = ActiveFilesGrid.SelectedItems.Cast<AnalysisItem>().ToList();
+        var selected = ActiveFilesGrid.SelectedItems.Cast<object>().Select(GetSelectedFile).OfType<AnalysisItem>().ToList();
         if (selected.Count == 0)
         {
             MessageBox.Show("Selecciona uno o varios hallazgos antes de crear una consulta.", "Eliminity", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -328,6 +330,7 @@ public partial class MainWindow : Window
             ResultsGrid.Items.Refresh();
             IndexedFilesGrid.Items.Refresh();
             RebuildDuplicateGroups();
+            RefreshReviewList();
             MessageBox.Show($"Respuesta importada para:\n{item.Path}\n\nEvidencia: {imported.Evidence}", "Respuesta importada", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (JsonException exception)
@@ -338,6 +341,7 @@ public partial class MainWindow : Window
 
     private void ApplyReview(AnalysisItem item)
     {
+        item.ManualStatus = _manualReviews.TryGetValue(item.ElementId, out var manual) ? manual.Status : null;
         if (!_reviews.TryGetValue(item.ElementId, out var projects))
             return;
         var assessment = PreferredReview(projects.Values);

@@ -31,17 +31,18 @@ public partial class MainWindow
             return;
 
         var view = new ScanReportView(_explorerPath ?? index.Root, _filters.Extension,
-            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected);
+            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected, ReviewTab.IsSelected);
         var data = new ScanReportData(_scanDate, _scanIsPartial, _lastProgress?.FilesVisited ?? 0,
             _lastProgress?.BytesVisited ?? 0, _lastProgress?.Skipped ?? 0,
             _results.ToArray(), _pendingQueries.Values.ToArray(),
             _reviews.ToDictionary(entry => entry.Key, entry => PreferredReview(entry.Value.Values)), view,
-            _reviews.Values.SelectMany(projects => projects.Values).ToArray());
+            _reviews.Values.SelectMany(projects => projects.Values).ToArray(), _manualReviews.Values.ToArray());
         var previousStatus = StatusText.Text;
         SetReportBusy(true, "Guardando análisis…");
         try
         {
             await Task.Run(() => ScanReportStore.Save(dialog.FileName, index, data));
+            _manualReviewsDirty = false;
             StatusText.Text = $"Análisis {(_scanIsPartial ? "parcial" : "completo")} guardado · {Path.GetFileName(dialog.FileName)}";
         }
         catch (Exception exception) when (IsReportError(exception))
@@ -60,7 +61,7 @@ public partial class MainWindow
         if (_reportBusy || _scanCancellation is not null)
             return;
         var dialog = new OpenFileDialog { Title = "Abrir análisis local", Filter = ReportFilter };
-        if (dialog.ShowDialog(this) != true)
+        if (dialog.ShowDialog(this) != true || !ConfirmDiscardManualChanges())
             return;
 
         var previousStatus = StatusText.Text;
@@ -82,6 +83,13 @@ public partial class MainWindow
             _reviews.Clear();
             foreach (var review in data.ProjectReviews ?? data.Reviews.Values.ToArray())
                 RecordReview(review);
+            _manualReviews.Clear();
+            _manualReviewsDirty = false;
+            foreach (var review in data.ManualReviews ?? [])
+                _manualReviews[review.File.ElementId] = review;
+            foreach (var item in _results)
+                ApplyReview(item);
+            RefreshReviewList();
 
             TargetPathBox.Text = index.Root;
             var topFolders = index.GetChildren(index.Root).Take(5).ToArray();
@@ -100,7 +108,10 @@ public partial class MainWindow
             BeforeDateBox.SelectedDate = view.Before;
             ExplorerTab.IsEnabled = true;
             RebuildDuplicateGroups();
-            ResultsTabs.SelectedIndex = view.DuplicatesSelected ? 2 : view.ExplorerSelected ? 1 : 0;
+            if (view.ReviewSelected)
+                ReviewTab.IsSelected = true;
+            else
+                ResultsTabs.SelectedIndex = view.DuplicatesSelected ? 2 : view.ExplorerSelected ? 1 : 0;
             await OpenIndexedFolderAsync(view.Folder);
         }
         catch (Exception exception) when (IsReportError(exception))
