@@ -18,7 +18,8 @@ public sealed class DirectoryScanner
         Action<AnalysisItem> onFinding,
         CancellationToken cancellationToken,
         ScanIndex? index = null,
-        long minimumDuplicateBytes = DefaultDuplicateMiB * 1024L * 1024)
+        long minimumDuplicateBytes = DefaultDuplicateMiB * 1024L * 1024,
+        Action<ScanIssue>? onIssue = null)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (inspectDuplicates && IsAtDriveRoot(root))
@@ -33,6 +34,14 @@ public sealed class DirectoryScanner
         long bytesVisited = 0;
         var usageByTopFolder = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var lastUpdate = Stopwatch.StartNew();
+        string? activeDirectory = null;
+        var checkingDuplicates = false;
+
+        void Skip(string path, ScanIssueKind kind, bool includesSubfolders = false, bool duplicateCheck = false)
+        {
+            skipped++;
+            onIssue?.Invoke(new ScanIssue(path, kind, includesSubfolders, duplicateCheck));
+        }
 
         ScanProgress Snapshot(string path, bool checkingDuplicates) => new(
             visited, findings, skipped, bytesVisited, path, checkingDuplicates,
@@ -53,12 +62,14 @@ public sealed class DirectoryScanner
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var (directory, bucket) = pending.Pop();
+                activeDirectory = directory;
                 try
                 {
                     var info = new DirectoryInfo(directory);
-                    if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                     {
-                        skipped++;
+                        Skip(directory, ScanIssueKind.LinkSkipped, includesSubfolders: true);
+                        activeDirectory = null;
                         continue;
                     }
                     if (directory != root)
@@ -85,7 +96,7 @@ public sealed class DirectoryScanner
                         {
                             if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
                             {
-                                skipped++;
+                                Skip(file.FullName, ScanIssueKind.LinkSkipped);
                                 continue;
                             }
 
@@ -115,23 +126,43 @@ public sealed class DirectoryScanner
                                 files.Add(path);
                             }
                         }
-                        catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
+                        catch (Exception exception) when (IsRecoverableFileSystemError(exception))
+                        {
+                            Skip(file.FullName, Classify(exception));
+                        }
 
                     }
                 }
-                catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
+                catch (Exception exception) when (IsRecoverableFileSystemError(exception))
+                {
+                    Skip(directory, Classify(exception), includesSubfolders: true);
+                }
+                activeDirectory = null;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             if (inspectDuplicates)
             {
+                checkingDuplicates = true;
                 Report(root, checkingDuplicates: true, force: true);
                 await FindDuplicatesAsync(candidatesBySize, item =>
                 {
                     onFinding(item);
                     findings++;
-                }, path => Report(path, checkingDuplicates: true), () => skipped++, cancellationToken);
+                }, path => Report(path, checkingDuplicates: true),
+                    (path, kind) => Skip(path, kind, duplicateCheck: true), cancellationToken);
+                checkingDuplicates = false;
             }
+        }
+        catch
+        {
+            if (activeDirectory is not null)
+                onIssue?.Invoke(new ScanIssue(activeDirectory, ScanIssueKind.Pending, true));
+            foreach (var (path, _) in pending)
+                onIssue?.Invoke(new ScanIssue(path, ScanIssueKind.Pending, true));
+            if (checkingDuplicates || inspectDuplicates && cancellationToken.IsCancellationRequested)
+                onIssue?.Invoke(new ScanIssue(root, ScanIssueKind.Pending, true, DuplicateCheck: true));
+            throw;
         }
         finally
         {
@@ -144,7 +175,7 @@ public sealed class DirectoryScanner
         Dictionary<long, List<string>> candidatesBySize,
         Action<AnalysisItem> onFinding,
         Action<string> report,
-        Action onSkipped,
+        Action<string, ScanIssueKind> onSkipped,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[1024 * 1024];
@@ -158,9 +189,14 @@ public sealed class DirectoryScanner
                 try
                 {
                     var file = new FileInfo(path);
-                    if ((file.Attributes & FileAttributes.ReparsePoint) != 0 || file.Length != group.Key)
+                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                     {
-                        onSkipped();
+                        onSkipped(path, ScanIssueKind.LinkSkipped);
+                        continue;
+                    }
+                    if (file.Length != group.Key)
+                    {
+                        onSkipped(path, ScanIssueKind.Changed);
                         continue;
                     }
                     var modified = file.LastWriteTime;
@@ -168,7 +204,7 @@ public sealed class DirectoryScanner
                     file.Refresh();
                     if (file.Length != group.Key || file.LastWriteTime != modified)
                     {
-                        onSkipped();
+                        onSkipped(path, ScanIssueKind.Changed);
                         continue;
                     }
                     if (byHash.TryGetValue(hash, out var original))
@@ -191,7 +227,10 @@ public sealed class DirectoryScanner
                         }, false);
                     }
                 }
-                catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { onSkipped(); }
+                catch (Exception exception) when (IsRecoverableFileSystemError(exception))
+                {
+                    onSkipped(path, Classify(exception));
+                }
             }
         }
     }
@@ -220,5 +259,10 @@ public sealed class DirectoryScanner
         System.Security.SecurityException or
         ArgumentException or
         NotSupportedException;
+
+    private static ScanIssueKind Classify(Exception exception) =>
+        exception is UnauthorizedAccessException or System.Security.SecurityException
+            ? ScanIssueKind.AccessDenied
+            : ScanIssueKind.ReadError;
 }
 

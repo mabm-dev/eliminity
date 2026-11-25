@@ -32,12 +32,12 @@ public partial class MainWindow
 
         var view = new ScanReportView(_explorerPath ?? index.Root, _filters.Extension,
             _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected, ReviewTab.IsSelected,
-            (ReviewGrid.SelectedItem as ManualReview)?.File.ElementId);
+            (ReviewGrid.SelectedItem as ManualReview)?.File.ElementId, CoverageTab.IsSelected);
         var data = new ScanReportData(_scanDate, _scanIsPartial, _lastProgress?.FilesVisited ?? 0,
             _lastProgress?.BytesVisited ?? 0, _lastProgress?.Skipped ?? 0,
             _results.ToArray(), _pendingQueries.Values.ToArray(),
             _reviews.ToDictionary(entry => entry.Key, entry => PreferredReview(entry.Value.Values)), view,
-            _reviews.Values.SelectMany(projects => projects.Values).ToArray(), _manualReviews.Values.ToArray());
+            _reviews.Values.SelectMany(projects => projects.Values).ToArray(), _manualReviews.Values.ToArray(), _scanIssues);
         var previousStatus = StatusText.Text;
         SetReportBusy(true, "Guardando análisis…");
         try
@@ -116,7 +116,8 @@ public partial class MainWindow
             BeforeDateBox.SelectedDate = view.Before;
             ExplorerTab.IsEnabled = true;
             RebuildDuplicateGroups();
-            var tab = view.ReviewSelected ? ReviewTab : view.DuplicatesSelected ? DuplicatesTab :
+            ShowCoverage(data.Issues, data.IsPartial, data.Skipped);
+            var tab = view.CoverageSelected ? CoverageTab : view.ReviewSelected ? ReviewTab : view.DuplicatesSelected ? DuplicatesTab :
                 view.ExplorerSelected ? ExplorerTab : FindingsTab;
             tab.IsSelected = true;
             if (view.SelectedReviewId is { } selectedId)

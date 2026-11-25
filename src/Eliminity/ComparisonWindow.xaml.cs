@@ -14,7 +14,7 @@ public partial class ComparisonWindow : Window
         _comparison = comparison;
         ReportDates.Text = $"{comparison.Root} · Antes: {Describe(comparison.Before)} · Después: {Describe(comparison.After)}";
         CoverageNote.Text = comparison.HasIncompleteCoverage
-            ? "Los tamaños de carpeta reflejan los archivos registrados. Las ausencias en informes parciales o con omisiones quedan sin confirmar."
+            ? "Los informes con detalle marcan como inciertas las zonas afectadas. Los informes antiguos sin detalle pueden dejar más cambios sin confirmar."
             : "Cambios ordenados por magnitud. Los totales de las carpetas incluyen sus subcarpetas.";
         FolderCount.Text = DescribeRows(folders, "carpetas con cambios");
         FoldersGrid.ItemsSource = folders.Rows;

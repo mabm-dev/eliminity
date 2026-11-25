@@ -166,6 +166,24 @@
           </DataGrid>
         </DockPanel>
       </TabItem>
+      <TabItem x:Name="CoverageTab" Header="Sin revisar">
+        <DockPanel Margin="8">
+          <TextBlock x:Name="CoverageStatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
+                     Text="Aquí aparecerán las rutas pendientes y las omisiones del análisis." />
+          <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button Content="Copiar ruta" Click="CopyCoveragePath_Click" />
+          </DockPanel>
+          <DataGrid x:Name="CoverageGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Single">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Estado" Binding="{Binding State}" Width="95" />
+              <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
+              <DataGridTextColumn Header="Motivo" Binding="{Binding Reason}" Width="235" />
+              <DataGridTextColumn Header="Etapa" Binding="{Binding Stage}" Width="145" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
     </TabControl>
     <StackPanel Grid.Row="3" Margin="0,12,0,0">
       <TextBlock x:Name="SummaryText" Margin="0,0,0,6" Foreground="#555" />
@@ -174,6 +192,9 @@
           <Style TargetType="WrapPanel">
             <Style.Triggers>
               <DataTrigger Binding="{Binding IsSelected, ElementName=HomeTab}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IsSelected, ElementName=CoverageTab}" Value="True">
                 <Setter Property="Visibility" Value="Collapsed" />
               </DataTrigger>
             </Style.Triggers>

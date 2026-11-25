@@ -8,10 +8,12 @@ internal sealed class ScanComparison
     private static readonly StringComparer Paths = StringComparer.OrdinalIgnoreCase;
     private readonly ScanIndex _before;
     private readonly ScanIndex _after;
+    private readonly Coverage _beforeCoverage;
+    private readonly Coverage _afterCoverage;
     public ScanReportData Before { get; }
     public ScanReportData After { get; }
     public string Root => _before.Root;
-    public bool HasIncompleteCoverage => !HasCoverage(Before) || !HasCoverage(After);
+    public bool HasIncompleteCoverage => _beforeCoverage.HasGaps || _afterCoverage.HasGaps;
 
     public ScanComparison((ScanIndex Index, ScanReportData Data) first, (ScanIndex Index, ScanReportData Data) second)
     {
@@ -21,13 +23,13 @@ internal sealed class ScanComparison
             (first, second) = (second, first);
         (_before, Before) = first;
         (_after, After) = second;
+        _beforeCoverage = new Coverage(Before);
+        _afterCoverage = new Coverage(After);
     }
-
-    private static bool HasCoverage(ScanReportData report) => !report.IsPartial && report.Skipped == 0;
 
     public ComparisonRows CompareFolders() => Rank(_before.FolderPaths.Union(_after.FolderPaths, Paths)
         .Where(path => !Paths.Equals(path, Root))
-        .Select(path => CreateChange(path, _before.GetFolderSize(path), _after.GetFolderSize(path)))
+        .Select(path => CreateChange(path, _before.GetFolderSize(path), _after.GetFolderSize(path), folder: true))
         .OfType<SizeChange>(), CancellationToken.None);
 
     public ComparisonRows CompareFiles(string path, CancellationToken cancellationToken) =>
@@ -60,19 +62,57 @@ internal sealed class ScanComparison
         }
     }
 
-    private SizeChange? CreateChange(string path, long? before, long? after)
+    private SizeChange? CreateChange(string path, long? before, long? after, bool folder = false)
     {
         if (before == after)
             return null;
+        if (folder && (!_beforeCoverage.IsKnown(path, true) || !_afterCoverage.IsKnown(path, true)))
+            return new(path, before, after, null, "Total sin confirmar");
         if (before is null)
-            return HasCoverage(Before)
+            return _beforeCoverage.IsKnown(path, folder)
                 ? new(path, null, after, after, "Nuevo")
                 : new(path, null, after, null, "Sin confirmar (antes)");
         if (after is null)
-            return HasCoverage(After)
+            return _afterCoverage.IsKnown(path, folder)
                 ? new(path, before, null, -before, "Eliminado")
                 : new(path, before, null, null, "Sin confirmar (después)");
         return new(path, before, after, after - before, "Cambio de tamaño");
+    }
+
+    private sealed class Coverage
+    {
+        private readonly bool _unknown;
+        private readonly HashSet<string> _paths = new(Paths);
+        private readonly HashSet<string> _subtrees = new(Paths);
+        private readonly HashSet<string> _affectedTotals = new(Paths);
+
+        public Coverage(ScanReportData report)
+        {
+            _unknown = report.Issues is null && (report.IsPartial || report.Skipped > 0);
+            foreach (var issue in report.Issues ?? [])
+            {
+                if (issue.DuplicateCheck)
+                    continue;
+                _paths.Add(issue.Path);
+                if (issue.IncludesSubfolders)
+                    _subtrees.Add(issue.Path);
+                for (var parent = Path.GetDirectoryName(issue.Path); parent is not null; parent = Path.GetDirectoryName(parent))
+                    _affectedTotals.Add(parent);
+            }
+        }
+
+        public bool HasGaps => _unknown || _paths.Count > 0;
+
+        public bool IsKnown(string path, bool folder)
+        {
+            if (_unknown || _paths.Contains(path) || folder && _affectedTotals.Contains(path))
+                return false;
+            if (_subtrees.Count > 0)
+                for (var parent = Path.GetDirectoryName(path); parent is not null; parent = Path.GetDirectoryName(parent))
+                    if (_subtrees.Contains(parent))
+                        return false;
+            return true;
+        }
     }
 
     private static ComparisonRows Rank(IEnumerable<SizeChange> changes, CancellationToken cancellationToken)

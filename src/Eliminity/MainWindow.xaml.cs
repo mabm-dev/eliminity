@@ -199,6 +199,9 @@ public partial class MainWindow : Window
         _scanDate = DateTimeOffset.Now;
         _scanIsPartial = true;
         _lastProgress = null;
+        _scanIssues = null;
+        CoverageGrid.ItemsSource = null;
+        CoverageStatusText.Text = "Las rutas pendientes y las omisiones aparecerán al terminar o detener el análisis.";
         ExplorerTab.IsEnabled = false;
         FindingsTab.IsSelected = true;
         IndexedFilesGrid.ItemsSource = null;
@@ -212,6 +215,7 @@ public partial class MainWindow : Window
         SetScanning(true);
         var index = new ScanIndex(target);
         var findings = new ConcurrentQueue<AnalysisItem>();
+        var issues = new List<ScanIssue>();
         void ShowFindings()
         {
             while (findings.TryDequeue(out var item))
@@ -248,7 +252,8 @@ public partial class MainWindow : Window
                 findings.Enqueue,
                 cancellation.Token,
                 index,
-                minimumDuplicateBytes));
+                minimumDuplicateBytes,
+                issues.Add));
             _scanIsPartial = false;
             StatusText.Text = "Análisis completado.";
             LocalSummaryText.Text = FolderSummaryBox.HasItems
@@ -275,6 +280,7 @@ public partial class MainWindow : Window
             ShowFindings();
             _scanCancellation = null;
             _scanIndex = index;
+            ShowCoverage(issues.ToArray(), _scanIsPartial, _lastProgress?.Skipped ?? 0);
             ExplorerTab.IsEnabled = true;
             RebuildDuplicateGroups();
             if (inspectDuplicates)
