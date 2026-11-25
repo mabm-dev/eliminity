@@ -2,6 +2,8 @@ namespace Eliminity.Models;
 
 public sealed record FolderUsage(string Path, long SizeBytes)
 {
+    public string Name => System.IO.Path.GetFileName(Path);
+
     public string SizeDisplay => SizeBytes switch
     {
         >= 1L << 30 => $"{SizeBytes / (double)(1L << 30):N2} GB",

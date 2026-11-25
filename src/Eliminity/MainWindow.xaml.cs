@@ -1,8 +1,10 @@
 using System.IO;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using Eliminity.Models;
 using Eliminity.Services;
 using Microsoft.Win32;
@@ -14,6 +16,12 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<AnalysisItem> _results = [];
     private readonly Dictionary<string, PendingQuery> _pendingQueries = [];
     private CancellationTokenSource? _scanCancellation;
+    private CancellationTokenSource? _fileSearchCancellation;
+    private ScanIndex? _scanIndex;
+    private string? _explorerPath;
+    private (string Extension, double MinimumMiB, DateTime? Before) _filters = ("", 0, null);
+    private readonly Dictionary<string, ImportedAssessment> _reviews = [];
+    private DataGrid ActiveFilesGrid => ResultsTabs.SelectedItem == ExplorerTab ? IndexedFilesGrid : ResultsGrid;
 
     public MainWindow()
     {
@@ -38,8 +46,102 @@ public partial class MainWindow : Window
     {
         if (FolderSummaryBox.SelectedItem is FolderUsage folder)
         {
-            TargetPathBox.Text = folder.Path;
-            await AnalyzeAsync(false);
+            ExplorerTab.IsSelected = true;
+            await OpenIndexedFolderAsync(folder.Path);
+        }
+    }
+
+    private async void OpenIndexedFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (IndexedFoldersGrid.SelectedItem is FolderUsage folder)
+            await OpenIndexedFolderAsync(folder.Path);
+    }
+
+    private async void Up_Click(object sender, RoutedEventArgs e)
+    {
+        if (_scanIndex is { } index && _explorerPath is { } path && path != index.Root &&
+            Path.GetDirectoryName(path) is { } parent)
+            await OpenIndexedFolderAsync(parent);
+    }
+
+    private async Task OpenIndexedFolderAsync(string path)
+    {
+        if (_scanIndex is not { } index)
+            return;
+
+        _explorerPath = path;
+        ExplorerPathText.Text = path;
+        UpButton.IsEnabled = path != index.Root;
+        IndexedFoldersGrid.ItemsSource = index.GetChildren(path).ToArray();
+        await RefreshIndexedFilesAsync();
+    }
+
+    private async void Filter_Click(object sender, RoutedEventArgs e)
+    {
+        var extension = ExtensionBox.Text.Trim().TrimStart('.');
+        if (ExtensionBox.Text.Trim().Length > 0 && (extension.Length == 0 || extension.Contains('.') ||
+            extension.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        {
+            FileFilterStatusText.Text = "Escribe una extensión como mp4 o .mp4.";
+            return;
+        }
+
+        var minimum = MinimumSizeBox.Text.Trim();
+        double minimumMiB = 0;
+        if (minimum.Length > 0 &&
+            (!double.TryParse(minimum, NumberStyles.Float, CultureInfo.CurrentCulture, out minimumMiB) ||
+             !double.IsFinite(minimumMiB) || minimumMiB < 0))
+        {
+            FileFilterStatusText.Text = "Escribe un tamaño mínimo válido en MiB.";
+            return;
+        }
+        if (BeforeDateBox.Text.Trim().Length > 0 && BeforeDateBox.SelectedDate is null)
+        {
+            FileFilterStatusText.Text = "Selecciona una fecha válida.";
+            return;
+        }
+        _filters = (extension.Length == 0 ? "" : "." + extension, minimumMiB, BeforeDateBox.SelectedDate);
+        await RefreshIndexedFilesAsync();
+    }
+
+    private async void ClearFilters_Click(object sender, RoutedEventArgs e)
+    {
+        ExtensionBox.Clear();
+        MinimumSizeBox.Clear();
+        BeforeDateBox.SelectedDate = null;
+        BeforeDateBox.Text = "";
+        _filters = ("", 0, null);
+        await RefreshIndexedFilesAsync();
+    }
+
+    private async Task RefreshIndexedFilesAsync()
+    {
+        if (_scanIndex is not { } index || _explorerPath is not { } path)
+            return;
+        _fileSearchCancellation?.Cancel();
+        using var cancellation = new CancellationTokenSource();
+        _fileSearchCancellation = cancellation;
+        IndexedFilesGrid.ItemsSource = null;
+        FileFilterStatusText.Text = "Filtrando archivos del recorrido…";
+        var (extension, minimumMiB, before) = _filters;
+        try
+        {
+            var result = await Task.Run(() => index.Search(path, extension, minimumMiB, before, cancellation.Token));
+            if (_fileSearchCancellation != cancellation)
+                return;
+            foreach (var row in result.Files)
+                if (_reviews.TryGetValue(row.ElementId, out var review))
+                    ApplyReview(row, review);
+            IndexedFilesGrid.ItemsSource = result.Files;
+            FileFilterStatusText.Text = result.Matches > result.Files.Count
+                ? $"{result.Matches:N0} coincidencias en esta carpeta y sus subcarpetas · se muestran las {result.Files.Count:N0} de mayor tamaño."
+                : $"{result.Matches:N0} coincidencias en esta carpeta y sus subcarpetas.";
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            if (_fileSearchCancellation == cancellation)
+                _fileSearchCancellation = null;
         }
     }
 
@@ -69,6 +171,14 @@ public partial class MainWindow : Window
         }
 
         _results.Clear();
+        _reviews.Clear();
+        _fileSearchCancellation?.Cancel();
+        _fileSearchCancellation = null;
+        _scanIndex = null;
+        ExplorerTab.IsEnabled = false;
+        ResultsTabs.SelectedIndex = 0;
+        IndexedFilesGrid.ItemsSource = null;
+        IndexedFoldersGrid.ItemsSource = null;
         FolderSummaryBox.ItemsSource = null;
         SummaryText.Text = "";
         LocalSummaryText.Text = "Resumen parcial · calculando tamaños por carpeta…";
@@ -76,6 +186,7 @@ public partial class MainWindow : Window
         using var cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
         SetScanning(true);
+        var index = new ScanIndex(target);
         var findings = new ConcurrentQueue<AnalysisItem>();
         void ShowFindings()
         {
@@ -108,7 +219,8 @@ public partial class MainWindow : Window
                 inspectDuplicates,
                 progress,
                 findings.Enqueue,
-                cancellation.Token));
+                cancellation.Token,
+                index));
             StatusText.Text = "Análisis completado.";
             LocalSummaryText.Text = FolderSummaryBox.HasItems
                 ? "Subcarpetas principales por tamaño contabilizado."
@@ -133,7 +245,10 @@ public partial class MainWindow : Window
         {
             ShowFindings();
             _scanCancellation = null;
+            _scanIndex = index;
+            ExplorerTab.IsEnabled = true;
             SetScanning(false);
+            await OpenIndexedFolderAsync(target);
         }
     }
 
@@ -141,13 +256,13 @@ public partial class MainWindow : Window
 
     private void CopyPath_Click(object sender, RoutedEventArgs e)
     {
-        if (ResultsGrid.SelectedItem is AnalysisItem item)
+        if (ActiveFilesGrid.SelectedItem is AnalysisItem item)
             Clipboard.SetText(item.Path);
     }
 
     private void CopyProjectQuery_Click(object sender, RoutedEventArgs e)
     {
-        var selected = ResultsGrid.SelectedItems.Cast<AnalysisItem>().ToList();
+        var selected = ActiveFilesGrid.SelectedItems.Cast<AnalysisItem>().ToList();
         if (selected.Count == 0)
         {
             MessageBox.Show("Selecciona uno o varios hallazgos antes de crear una consulta.", "Eliminity", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -172,18 +287,25 @@ public partial class MainWindow : Window
         try
         {
             var imported = new ProjectConsultationService().Import(dialog.Value, _pendingQueries);
-            var item = _results.FirstOrDefault(result => result.ElementId == imported.ElementId);
-            if (item is null)
-                throw new JsonException("El elemento no aparece en el análisis actual. Vuelve a explorar su carpeta para importar la respuesta.");
-            item.ReviewStatus = imported.Dictamen == "necesario" ? "Conservar" : imported.Dictamen;
-            item.Evidence = imported.Evidence;
+            var item = _pendingQueries[imported.QueryId].Items.First(result => result.ElementId == imported.ElementId);
+            _reviews[item.ElementId] = imported;
+            foreach (var row in _results.Concat(IndexedFilesGrid.Items.OfType<AnalysisItem>()))
+                if (row.ElementId == item.ElementId)
+                    ApplyReview(row, imported);
             ResultsGrid.Items.Refresh();
+            IndexedFilesGrid.Items.Refresh();
             MessageBox.Show($"Respuesta importada para:\n{item.Path}\n\nEvidencia: {imported.Evidence}", "Respuesta importada", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (JsonException exception)
         {
             MessageBox.Show(exception.Message, "Respuesta no válida", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private static void ApplyReview(AnalysisItem item, ImportedAssessment assessment)
+    {
+        item.ReviewStatus = assessment.Dictamen == "necesario" ? "Conservar" : assessment.Dictamen;
+        item.Evidence = assessment.Evidence;
     }
 
     private void SetScanning(bool scanning)

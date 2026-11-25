@@ -27,7 +27,7 @@
         <TextBlock x:Name="StatusText" Text="Elige una carpeta o una unidad para empezar." />
         <TextBlock x:Name="LocalSummaryText" Foreground="#555" Margin="0,6,0,0" TextWrapping="Wrap" />
         <DockPanel Margin="0,8,0,0">
-          <Button DockPanel.Dock="Right" x:Name="ExploreFolderButton" Content="Explorar subcarpeta" Click="ExploreFolder_Click" IsEnabled="False" />
+          <Button DockPanel.Dock="Right" x:Name="ExploreFolderButton" Content="Ver subcarpeta" Click="ExploreFolder_Click" IsEnabled="False" />
           <ComboBox x:Name="FolderSummaryBox" SelectedValuePath="Path" SelectionChanged="FolderSummary_SelectionChanged" AutomationProperties.Name="Subcarpetas principales por tamaño">
             <ComboBox.ItemTemplate>
               <DataTemplate>
@@ -41,15 +41,68 @@
         <ProgressBar x:Name="ProgressBar" Height="5" Margin="0,8,0,0" IsIndeterminate="False" />
       </StackPanel>
     </Border>
-    <DataGrid Grid.Row="2" x:Name="ResultsGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Extended">
-      <DataGrid.Columns>
-        <DataGridTextColumn Header="Hallazgo" Binding="{Binding Finding}" Width="150" />
-        <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" Width="95" />
-        <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="160" />
-        <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="165" />
-        <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
-      </DataGrid.Columns>
-    </DataGrid>
+    <TabControl Grid.Row="2" x:Name="ResultsTabs">
+      <TabItem Header="Hallazgos">
+        <DataGrid x:Name="ResultsGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Extended">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Hallazgo" Binding="{Binding Finding}" Width="150" />
+            <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
+            <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="160" />
+            <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="165" />
+            <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+      <TabItem x:Name="ExplorerTab" Header="Explorador" IsEnabled="False">
+        <Grid Margin="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+          </Grid.RowDefinitions>
+          <DockPanel Margin="0,0,0,8">
+            <Button x:Name="UpButton" Content="Subir" Click="Up_Click" />
+            <TextBlock x:Name="ExplorerPathText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
+          <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <Label Content="Extensión" Target="{Binding ElementName=ExtensionBox}" />
+            <TextBox x:Name="ExtensionBox" Width="75" Margin="0,0,8,0" VerticalContentAlignment="Center" />
+            <Label Content="Mín. MiB" Target="{Binding ElementName=MinimumSizeBox}" />
+            <TextBox x:Name="MinimumSizeBox" Width="65" Margin="0,0,8,0" VerticalContentAlignment="Center" />
+            <Label Content="Modificado antes de" Target="{Binding ElementName=BeforeDateBox}" />
+            <DatePicker x:Name="BeforeDateBox" Margin="0,0,8,0" />
+            <Button Content="Aplicar" Click="Filter_Click" />
+            <Button Content="Limpiar" Click="ClearFilters_Click" />
+          </WrapPanel>
+          <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="280" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <DockPanel Margin="0,0,8,0">
+              <Button DockPanel.Dock="Bottom" Content="Abrir subcarpeta" Click="OpenIndexedFolder_Click" Margin="0,6,0,0" />
+              <DataGrid x:Name="IndexedFoldersGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" MouseDoubleClick="OpenIndexedFolder_Click">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Subcarpeta" Binding="{Binding Name}" Width="*" />
+                  <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+            <DockPanel Grid.Column="1">
+              <TextBlock x:Name="FileFilterStatusText" DockPanel.Dock="Bottom" Margin="0,6,0,0" TextWrapping="Wrap" />
+              <DataGrid x:Name="IndexedFilesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended">
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
+                  <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="140" />
+                  <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="120" />
+                  <DataGridTextColumn Header="Archivo" Binding="{Binding Path}" Width="*" />
+                </DataGrid.Columns>
+              </DataGrid>
+            </DockPanel>
+          </Grid>
+        </Grid>
+      </TabItem>
+    </TabControl>
     <DockPanel Grid.Row="3" Margin="0,12,0,0">
       <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Foreground="#555" />
       <Button DockPanel.Dock="Right" Content="Importar respuesta" Click="ImportResponse_Click" />

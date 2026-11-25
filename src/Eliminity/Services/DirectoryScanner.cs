@@ -16,7 +16,8 @@ public sealed class DirectoryScanner
         bool inspectDuplicates,
         IProgress<ScanProgress>? progress,
         Action<AnalysisItem> onFinding,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ScanIndex? index = null)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (inspectDuplicates && IsAtDriveRoot(root))
@@ -59,6 +60,8 @@ public sealed class DirectoryScanner
                         skipped++;
                         continue;
                     }
+                    if (directory != root)
+                        index?.AddFolder(directory, Path.GetDirectoryName(directory));
 
                     string? usersFolder = null;
                     foreach (var child in info.EnumerateDirectories())
@@ -88,6 +91,7 @@ public sealed class DirectoryScanner
                             var path = file.FullName;
                             var size = file.Length;
                             var modified = file.LastWriteTime;
+                            index?.AddFile(directory, file.Name, size, modified);
                             visited++;
                             bytesVisited += size;
                             usageByTopFolder[bucket] = usageByTopFolder.GetValueOrDefault(bucket) + size;
@@ -117,6 +121,7 @@ public sealed class DirectoryScanner
                 catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { skipped++; }
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (inspectDuplicates)
             {
                 Report(root, checkingDuplicates: true, force: true);
@@ -129,6 +134,7 @@ public sealed class DirectoryScanner
         }
         finally
         {
+            index?.Complete();
             Report(root, force: true);
         }
     }
