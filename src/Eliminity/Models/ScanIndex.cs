@@ -53,6 +53,27 @@ public sealed class ScanIndex
 
     internal bool ContainsFolder(string path) => _folders.ContainsKey(path);
 
+    internal IEnumerable<string> FolderPaths => _folders.Keys;
+
+    internal long? GetFolderSize(string path) => _folders.TryGetValue(path, out var folder) ? folder.Size : null;
+
+    internal IEnumerable<string> GetSubtreePaths(string path)
+    {
+        if (!_folders.TryGetValue(path, out var root))
+            yield break;
+        var pending = new Stack<Folder>();
+        pending.Push(root);
+        while (pending.TryPop(out var folder))
+        {
+            yield return folder.Path;
+            foreach (var child in folder.Children)
+                pending.Push(child);
+        }
+    }
+
+    internal IEnumerable<FileEntry> GetDirectFiles(string path) =>
+        _folders.TryGetValue(path, out var folder) ? folder.Files : [];
+
     internal void WriteTo(BinaryWriter writer)
     {
         writer.Write(Root);
@@ -167,7 +188,7 @@ public sealed class ScanIndex
         public long Size { get; set; }
     }
 
-    private readonly record struct FileEntry(string Name, long Size, DateTime Modified);
+    internal readonly record struct FileEntry(string Name, long Size, DateTime Modified);
 }
 
 public sealed record FileSearchResult(int Matches, IReadOnlyList<AnalysisItem> Files);

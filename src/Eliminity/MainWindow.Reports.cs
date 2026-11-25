@@ -120,6 +120,50 @@ public partial class MainWindow
         ProgressBar.IsIndeterminate = busy;
     }
 
+    private async void CompareReports_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reportBusy || _scanCancellation is not null)
+            return;
+        var dialog = new OpenFileDialog
+        {
+            Title = "Selecciona dos análisis de la misma ubicación",
+            Filter = ReportFilter,
+            Multiselect = true
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+        var paths = dialog.FileNames;
+        if (paths.Length != 2)
+        {
+            MessageBox.Show(this, "Selecciona exactamente dos archivos .eliminity.", "Comparar análisis",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var previousStatus = StatusText.Text;
+        SetReportBusy(true, "Preparando comparación…");
+        try
+        {
+            var (comparison, folders) = await Task.Run(() =>
+            {
+                var comparison = new ScanComparison(ScanReportStore.Open(paths[0]), ScanReportStore.Open(paths[1]));
+                return (comparison, comparison.CompareFolders());
+            });
+            StatusText.Text = previousStatus;
+            new ComparisonWindow(comparison, folders) { Owner = this }.ShowDialog();
+        }
+        catch (Exception exception) when (IsReportError(exception))
+        {
+            MessageBox.Show(this, exception.Message, "No se pudieron comparar los análisis",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            StatusText.Text = previousStatus;
+            SetReportBusy(false);
+        }
+    }
+
     private void ShowTotals(string root, int files, long bytes, int findings, int skipped)
     {
         var measured = new FolderUsage(root, bytes);

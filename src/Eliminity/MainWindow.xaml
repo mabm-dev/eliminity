@@ -22,6 +22,7 @@
         <Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False" />
         <Button x:Name="SaveReportButton" Content="Guardar análisis…" Click="SaveReport_Click" IsEnabled="False" />
         <Button x:Name="OpenReportButton" Content="Abrir análisis…" Click="OpenReport_Click" />
+        <Button x:Name="CompareReportsButton" Content="Comparar dos análisis…" Click="CompareReports_Click" />
       </WrapPanel>
     </StackPanel>
     <Border Grid.Row="1" Margin="0,18,0,12" Padding="12" Background="#F4F6F8" CornerRadius="4">

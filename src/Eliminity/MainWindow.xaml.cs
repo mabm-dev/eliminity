@@ -329,5 +329,6 @@ public partial class MainWindow : Window
         ExploreFolderButton.IsEnabled = idle && FolderSummaryBox.SelectedItem is FolderUsage;
         SaveReportButton.IsEnabled = idle && _scanIndex is not null;
         OpenReportButton.IsEnabled = idle;
+        CompareReportsButton.IsEnabled = idle;
     }
 }

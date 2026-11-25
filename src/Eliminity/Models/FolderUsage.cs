@@ -8,6 +8,7 @@ public sealed record FolderUsage(string Path, long SizeBytes)
     {
         >= 1L << 30 => $"{SizeBytes / (double)(1L << 30):N2} GB",
         >= 1L << 20 => $"{SizeBytes / (double)(1L << 20):N1} MB",
-        _ => $"{SizeBytes / (double)(1L << 10):N1} KB"
+        >= 1L << 10 => $"{SizeBytes / (double)(1L << 10):N1} KB",
+        _ => $"{SizeBytes:N0} B"
     };
 }
