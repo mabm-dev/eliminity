@@ -36,6 +36,7 @@ public sealed class ProjectConsultationService
 
 public sealed class ImportedAssessment
 {
+    public DateTimeOffset? ReviewedAt { get; set; }
     public int Version { get; set; }
     [JsonPropertyName("consulta_id")]
     public string QueryId { get; set; } = "";

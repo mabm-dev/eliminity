@@ -31,10 +31,12 @@ public partial class MainWindow
             return;
 
         var view = new ScanReportView(_explorerPath ?? index.Root, _filters.Extension,
-            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected);
+            _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected);
         var data = new ScanReportData(_scanDate, _scanIsPartial, _lastProgress?.FilesVisited ?? 0,
             _lastProgress?.BytesVisited ?? 0, _lastProgress?.Skipped ?? 0,
-            _results.ToArray(), _pendingQueries.Values.ToArray(), new(_reviews), view);
+            _results.ToArray(), _pendingQueries.Values.ToArray(),
+            _reviews.ToDictionary(entry => entry.Key, entry => PreferredReview(entry.Value.Values)), view,
+            _reviews.Values.SelectMany(projects => projects.Values).ToArray());
         var previousStatus = StatusText.Text;
         SetReportBusy(true, "Guardando análisis…");
         try
@@ -78,8 +80,8 @@ public partial class MainWindow
             foreach (var query in data.Queries)
                 _pendingQueries[query.QueryId] = query;
             _reviews.Clear();
-            foreach (var review in data.Reviews)
-                _reviews[review.Key] = review.Value;
+            foreach (var review in data.ProjectReviews ?? data.Reviews.Values.ToArray())
+                RecordReview(review);
 
             TargetPathBox.Text = index.Root;
             var topFolders = index.GetChildren(index.Root).Take(5).ToArray();
@@ -97,7 +99,8 @@ public partial class MainWindow
             MinimumSizeBox.Text = view.MinimumMiB == 0 ? "" : view.MinimumMiB.ToString(CultureInfo.CurrentCulture);
             BeforeDateBox.SelectedDate = view.Before;
             ExplorerTab.IsEnabled = true;
-            ResultsTabs.SelectedIndex = view.ExplorerSelected ? 1 : 0;
+            RebuildDuplicateGroups();
+            ResultsTabs.SelectedIndex = view.DuplicatesSelected ? 2 : view.ExplorerSelected ? 1 : 0;
             await OpenIndexedFolderAsync(view.Folder);
         }
         catch (Exception exception) when (IsReportError(exception))

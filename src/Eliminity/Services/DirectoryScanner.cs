@@ -8,7 +8,7 @@ namespace Eliminity.Services;
 public sealed class DirectoryScanner
 {
     private const long LargeFileThreshold = 500L * 1024 * 1024;
-    public const int MinimumDuplicateMiB = 100;
+    public const int DefaultDuplicateMiB = 100;
     private static readonly DateTime OldFileThreshold = DateTime.Now.AddYears(-2);
 
     public async Task ScanAsync(
@@ -17,7 +17,8 @@ public sealed class DirectoryScanner
         IProgress<ScanProgress>? progress,
         Action<AnalysisItem> onFinding,
         CancellationToken cancellationToken,
-        ScanIndex? index = null)
+        ScanIndex? index = null,
+        long minimumDuplicateBytes = DefaultDuplicateMiB * 1024L * 1024)
     {
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (inspectDuplicates && IsAtDriveRoot(root))
@@ -107,7 +108,7 @@ public sealed class DirectoryScanner
                                 findings++;
                             }
 
-                            if (inspectDuplicates && size >= MinimumDuplicateMiB * 1024L * 1024)
+                            if (inspectDuplicates && size >= minimumDuplicateBytes)
                             {
                                 if (!candidatesBySize.TryGetValue(size, out var files))
                                     candidatesBySize[size] = files = [];
@@ -149,7 +150,7 @@ public sealed class DirectoryScanner
         var buffer = new byte[1024 * 1024];
         foreach (var group in candidatesBySize.Where(pair => pair.Value.Count > 1))
         {
-            var byHash = new Dictionary<string, string>();
+            var byHash = new Dictionary<string, (AnalysisItem First, bool Emitted)>();
             foreach (var path in group.Value)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -163,7 +164,7 @@ public sealed class DirectoryScanner
                         continue;
                     }
                     var modified = file.LastWriteTime;
-                    var hash = await HashFileAsync(path, buffer, report, cancellationToken);
+                    var (hash, identity) = await HashFileAsync(path, buffer, report, cancellationToken);
                     file.Refresh();
                     if (file.Length != group.Key || file.LastWriteTime != modified)
                     {
@@ -172,11 +173,22 @@ public sealed class DirectoryScanner
                     }
                     if (byHash.TryGetValue(hash, out var original))
                     {
-                        onFinding(new AnalysisItem(path, group.Key, modified, "Duplicado confirmado", original));
+                        if (!original.Emitted)
+                        {
+                            onFinding(original.First);
+                            byHash[hash] = (original.First, true);
+                        }
+                        onFinding(new AnalysisItem(path, group.Key, modified, "Duplicado confirmado", original.First.Path)
+                        {
+                            PhysicalFile = identity
+                        });
                     }
                     else
                     {
-                        byHash[hash] = path;
+                        byHash[hash] = (new AnalysisItem(path, group.Key, modified, "Duplicado confirmado", path)
+                        {
+                            PhysicalFile = identity
+                        }, false);
                     }
                 }
                 catch (Exception exception) when (IsRecoverableFileSystemError(exception)) { onSkipped(); }
@@ -187,7 +199,7 @@ public sealed class DirectoryScanner
     public static bool IsAtDriveRoot(string fullPath) => string.Equals(
         Path.TrimEndingDirectorySeparator(fullPath), Path.GetPathRoot(fullPath), StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<string> HashFileAsync(
+    private static async Task<(string Hash, PhysicalFile? Identity)> HashFileAsync(
         string path, byte[] buffer, Action<string> report, CancellationToken cancellationToken)
     {
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -199,7 +211,7 @@ public sealed class DirectoryScanner
             hash.AppendData(buffer, 0, read);
             report(path);
         }
-        return Convert.ToHexString(hash.GetHashAndReset());
+        return (Convert.ToHexString(hash.GetHashAndReset()), WindowsFileIdentity.Read(stream.SafeFileHandle));
     }
 
     private static bool IsRecoverableFileSystemError(Exception exception) => exception is

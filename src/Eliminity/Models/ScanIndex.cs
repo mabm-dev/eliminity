@@ -53,6 +53,17 @@ public sealed class ScanIndex
 
     internal bool ContainsFolder(string path) => _folders.ContainsKey(path);
 
+    internal AnalysisItem? FindFile(string path)
+    {
+        if (Path.GetDirectoryName(path) is not { } parent || !_folders.TryGetValue(parent, out var folder))
+            return null;
+        var name = Path.GetFileName(path);
+        foreach (var file in folder.Files)
+            if (file.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return new AnalysisItem(path, file.Size, file.Modified, "Duplicado confirmado", path);
+        return null;
+    }
+
     internal IEnumerable<string> FolderPaths => _folders.Keys;
 
     internal long? GetFolderSize(string path) => _folders.TryGetValue(path, out var folder) ? folder.Size : null;

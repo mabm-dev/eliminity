@@ -20,14 +20,20 @@ public partial class MainWindow : Window
     private ScanIndex? _scanIndex;
     private string? _explorerPath;
     private (string Extension, double MinimumMiB, DateTime? Before) _filters = ("", 0, null);
-    private readonly Dictionary<string, ImportedAssessment> _reviews = [];
-    private DataGrid ActiveFilesGrid => ResultsTabs.SelectedItem == ExplorerTab ? IndexedFilesGrid : ResultsGrid;
+    private readonly Dictionary<string, Dictionary<string, ImportedAssessment>> _reviews = [];
+    private DataGrid ActiveFilesGrid => ResultsTabs.SelectedItem switch
+    {
+        var tab when tab == ExplorerTab => IndexedFilesGrid,
+        var tab when tab == DuplicatesTab => DuplicateFilesGrid,
+        _ => ResultsGrid
+    };
 
     public MainWindow()
     {
         InitializeComponent();
         ResultsGrid.ItemsSource = _results;
-        DuplicatesButton.ToolTip = $"Compara archivos de {DirectoryScanner.MinimumDuplicateMiB} MiB o más en una subcarpeta.";
+        DuplicateMinimumBox.Text = DirectoryScanner.DefaultDuplicateMiB.ToString(CultureInfo.CurrentCulture);
+        RebuildDuplicateGroups();
         TargetPathBox.Text = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
@@ -130,8 +136,7 @@ public partial class MainWindow : Window
             if (_fileSearchCancellation != cancellation)
                 return;
             foreach (var row in result.Files)
-                if (_reviews.TryGetValue(row.ElementId, out var review))
-                    ApplyReview(row, review);
+                ApplyReview(row);
             IndexedFilesGrid.ItemsSource = result.Files;
             FileFilterStatusText.Text = result.Matches > result.Files.Count
                 ? $"{result.Matches:N0} coincidencias en esta carpeta y sus subcarpetas · se muestran las {result.Files.Count:N0} de mayor tamaño."
@@ -163,15 +168,27 @@ public partial class MainWindow : Window
             return;
         }
         target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target));
+        long minimumDuplicateBytes = 0;
+        if (inspectDuplicates)
+        {
+            if (!decimal.TryParse(DuplicateMinimumBox.Text, NumberStyles.Number, CultureInfo.CurrentCulture,
+                    out var minimum) || minimum < 0 || minimum > int.MaxValue)
+            {
+                MessageBox.Show("Introduce un tamaño mínimo válido en MiB. Usa 0 para incluir todos los tamaños.",
+                    "Eliminity", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            minimumDuplicateBytes = (long)Math.Ceiling(minimum * 1048576m);
+        }
         if (inspectDuplicates && DirectoryScanner.IsAtDriveRoot(target))
         {
-            MessageBox.Show($"Elige una subcarpeta para buscar duplicados. Se comparan candidatos desde {DirectoryScanner.MinimumDuplicateMiB} MiB.",
+            MessageBox.Show("Elige una subcarpeta para buscar duplicados.",
                 "Eliminity", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
         _results.Clear();
-        _reviews.Clear();
+        RebuildDuplicateGroups();
         _fileSearchCancellation?.Cancel();
         _fileSearchCancellation = null;
         _scanIndex = null;
@@ -194,7 +211,10 @@ public partial class MainWindow : Window
         void ShowFindings()
         {
             while (findings.TryDequeue(out var item))
+            {
+                ApplyReview(item);
                 _results.Add(item);
+            }
         }
 
         var progress = new Progress<ScanProgress>(value =>
@@ -223,7 +243,8 @@ public partial class MainWindow : Window
                 progress,
                 findings.Enqueue,
                 cancellation.Token,
-                index));
+                index,
+                minimumDuplicateBytes));
             _scanIsPartial = false;
             StatusText.Text = "Análisis completado.";
             LocalSummaryText.Text = FolderSummaryBox.HasItems
@@ -251,6 +272,9 @@ public partial class MainWindow : Window
             _scanCancellation = null;
             _scanIndex = index;
             ExplorerTab.IsEnabled = true;
+            RebuildDuplicateGroups();
+            if (inspectDuplicates)
+                DuplicatesTab.IsSelected = true;
             SetScanning(false);
             await OpenIndexedFolderAsync(target);
         }
@@ -295,13 +319,15 @@ public partial class MainWindow : Window
         try
         {
             var imported = new ProjectConsultationService().Import(dialog.Value, _pendingQueries);
+            imported.ReviewedAt = DateTimeOffset.Now;
             var item = _pendingQueries[imported.QueryId].Items.First(result => result.ElementId == imported.ElementId);
-            _reviews[item.ElementId] = imported;
+            RecordReview(imported);
             foreach (var row in _results.Concat(IndexedFilesGrid.Items.OfType<AnalysisItem>()))
                 if (row.ElementId == item.ElementId)
-                    ApplyReview(row, imported);
+                    ApplyReview(row);
             ResultsGrid.Items.Refresh();
             IndexedFilesGrid.Items.Refresh();
+            RebuildDuplicateGroups();
             MessageBox.Show($"Respuesta importada para:\n{item.Path}\n\nEvidencia: {imported.Evidence}", "Respuesta importada", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (JsonException exception)
@@ -310,8 +336,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void ApplyReview(AnalysisItem item, ImportedAssessment assessment)
+    private void ApplyReview(AnalysisItem item)
     {
+        if (!_reviews.TryGetValue(item.ElementId, out var projects))
+            return;
+        var assessment = PreferredReview(projects.Values);
         item.ReviewStatus = assessment.Dictamen == "necesario" ? "Conservar" : assessment.Dictamen;
         item.Evidence = assessment.Evidence;
     }
@@ -323,6 +352,7 @@ public partial class MainWindow : Window
         StopButton.IsEnabled = scanning;
         ProgressBar.IsIndeterminate = scanning;
         DuplicatesButton.IsEnabled = idle;
+        DuplicateMinimumBox.IsEnabled = idle;
         ChooseFolderButton.IsEnabled = idle;
         TargetPathBox.IsEnabled = idle;
         FolderSummaryBox.IsEnabled = idle;

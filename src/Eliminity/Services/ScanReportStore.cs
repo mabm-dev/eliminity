@@ -51,7 +51,10 @@ internal static class ScanReportStore
             data.Findings.Any(item => item is null || string.IsNullOrEmpty(item.Path)) ||
             data.Queries.Any(query => query is null || string.IsNullOrEmpty(query.QueryId) ||
                 query.Items is null || query.Items.Any(item => item is null || string.IsNullOrEmpty(item.Path))) ||
-            data.Reviews.Any(entry => entry.Value is null) || data.FilesVisited < 0 || data.BytesVisited < 0 ||
+            data.Reviews.Any(entry => entry.Value is null) ||
+            data.ProjectReviews?.Any(review => review is null || string.IsNullOrEmpty(review.ElementId) ||
+                string.IsNullOrWhiteSpace(review.Project)) == true ||
+            data.FilesVisited < 0 || data.BytesVisited < 0 ||
             data.Skipped < 0 || data.View.Extension is null || !double.IsFinite(data.View.MinimumMiB) ||
             data.View.MinimumMiB < 0 || data.View.Folder is null || !index.ContainsFolder(data.View.Folder))
             throw new InvalidDataException("Los datos del informe están incompletos o no son válidos.");
@@ -63,7 +66,8 @@ internal static class ScanReportStore
 internal sealed record ScanReportData(
     DateTimeOffset ScanDate, bool IsPartial, int FilesVisited, long BytesVisited, int Skipped,
     AnalysisItem[] Findings, PendingQuery[] Queries, Dictionary<string, ImportedAssessment> Reviews,
-    ScanReportView View);
+    ScanReportView View, ImportedAssessment[]? ProjectReviews = null);
 
 internal sealed record ScanReportView(
-    string Folder, string Extension, double MinimumMiB, DateTime? Before, bool ExplorerSelected);
+    string Folder, string Extension, double MinimumMiB, DateTime? Before, bool ExplorerSelected,
+    bool DuplicatesSelected = false);

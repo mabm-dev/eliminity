@@ -19,6 +19,8 @@
       <WrapPanel Margin="0,12,0,0">
         <Button x:Name="AnalyzeButton" Content="Exploración rápida" Click="Analyze_Click" Background="{StaticResource AccentBrush}" Foreground="White" />
         <Button x:Name="DuplicatesButton" Content="Buscar duplicados en esta carpeta" Click="Duplicates_Click" />
+        <Label Content="Mín. duplicados (MiB)" Target="{Binding ElementName=DuplicateMinimumBox}" />
+        <TextBox x:Name="DuplicateMinimumBox" Width="58" Margin="0,0,8,0" VerticalContentAlignment="Center" />
         <Button x:Name="StopButton" Content="Detener" Click="Stop_Click" IsEnabled="False" />
         <Button x:Name="SaveReportButton" Content="Guardar análisis…" Click="SaveReport_Click" IsEnabled="False" />
         <Button x:Name="OpenReportButton" Content="Abrir análisis…" Click="OpenReport_Click" />
@@ -105,10 +107,30 @@
           </Grid>
         </Grid>
       </TabItem>
+      <TabItem x:Name="DuplicatesTab" Header="Duplicados">
+        <DockPanel Margin="8">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <ComboBox x:Name="DuplicateGroupsBox" DisplayMemberPath="Title"
+                      SelectionChanged="DuplicateGroup_SelectionChanged" AutomationProperties.Name="Grupos de duplicados" />
+            <TextBlock x:Name="DuplicateEstimateText" Margin="0,6,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+          <DataGrid x:Name="DuplicateFilesGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Extended">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
+              <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="88" />
+              <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="140" />
+              <DataGridTextColumn Header="Enlaces" Binding="{Binding PhysicalLinkDisplay}" Width="120" />
+              <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="125" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
     </TabControl>
     <DockPanel Grid.Row="3" Margin="0,12,0,0">
       <TextBlock x:Name="SummaryText" VerticalAlignment="Center" Foreground="#555" />
       <Button DockPanel.Dock="Right" Content="Importar respuesta" Click="ImportResponse_Click" />
+      <Button DockPanel.Dock="Right" Content="Ver evidencia" Click="ShowEvidence_Click" />
       <Button DockPanel.Dock="Right" Content="Copiar consulta para proyecto" Click="CopyProjectQuery_Click" />
       <Button DockPanel.Dock="Right" Content="Copiar ruta" Click="CopyPath_Click" />
     </DockPanel>

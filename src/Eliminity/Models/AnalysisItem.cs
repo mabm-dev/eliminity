@@ -13,6 +13,13 @@ public sealed record AnalysisItem(
     public string ElementId { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path))).ToLowerInvariant()[..16];
     public string ReviewStatus { get; set; } = "Sin revisar";
     public string? Evidence { get; set; }
+    public PhysicalFile? PhysicalFile { get; init; }
+    public string PhysicalLinkDisplay => PhysicalFile switch
+    {
+        { LinkCount: > 1 } file => $"{file.LinkCount} enlaces físicos",
+        { LinkCount: 1 } => "1 ruta",
+        _ => "Sin verificar"
+    };
 
     public string SizeDisplay => SizeBytes switch
     {
@@ -22,3 +29,5 @@ public sealed record AnalysisItem(
         _ => $"{SizeBytes:N0} B"
     };
 }
+
+public sealed record PhysicalFile(string Id, uint LinkCount);
