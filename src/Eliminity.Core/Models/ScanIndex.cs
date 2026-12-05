@@ -7,6 +7,9 @@ public sealed class ScanIndex
     private readonly Dictionary<string, Folder> _folders = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Folder> _discovered = [];
     public const int MaximumRows = 2000;
+    private const int MaxFoldersInReport = 5_000_000;
+    private const int MaxFilesPerFolderInReport = 5_000_000;
+    private const int MaxTotalFilesInReport = 25_000_000;
 
     public ScanIndex(string root)
     {
@@ -68,6 +71,33 @@ public sealed class ScanIndex
 
     internal long? GetFolderSize(string path) => _folders.TryGetValue(path, out var folder) ? folder.Size : null;
 
+    internal long? GetDirectFolderSize(string path)
+    {
+        if (!_folders.TryGetValue(path, out var folder))
+            return null;
+        long total = 0;
+        foreach (var file in folder.Files)
+            total += file.Size;
+        return total;
+    }
+
+    internal Dictionary<long, List<string>> CollectDuplicateCandidates(string subtreePath, long minimumDuplicateBytes)
+    {
+        var candidates = new Dictionary<long, List<string>>();
+        foreach (var folderPath in GetSubtreePaths(subtreePath))
+        {
+            foreach (var file in GetDirectFiles(folderPath))
+            {
+                if (file.Size < minimumDuplicateBytes)
+                    continue;
+                if (!candidates.TryGetValue(file.Size, out var list))
+                    candidates[file.Size] = list = [];
+                list.Add(Path.Combine(folderPath, file.Name));
+            }
+        }
+        return candidates;
+    }
+
     internal IEnumerable<string> GetSubtreePaths(string path)
     {
         if (!_folders.TryGetValue(path, out var root))
@@ -114,9 +144,10 @@ public sealed class ScanIndex
 
         var index = new ScanIndex(root);
         var folders = reader.ReadInt32();
-        if (folders < 1)
-            throw new InvalidDataException("El informe no contiene una carpeta raíz.");
+        if (folders < 1 || folders > MaxFoldersInReport)
+            throw new InvalidDataException("El número de carpetas del informe no es válido.");
 
+        long totalFiles = 0;
         for (var i = 0; i < folders; i++)
         {
             var path = root;
@@ -133,7 +164,7 @@ public sealed class ScanIndex
             }
 
             var files = reader.ReadInt32();
-            if (files < 0)
+            if (files < 0 || files > MaxFilesPerFolderInReport || (totalFiles += files) > MaxTotalFilesInReport)
                 throw new InvalidDataException("El número de archivos del informe no es válido.");
             for (var j = 0; j < files; j++)
             {
@@ -157,13 +188,16 @@ public sealed class ScanIndex
     }
 
     public FileSearchResult Search(string path, string extension, double minimumMiB,
-        DateTime? modifiedBefore, CancellationToken cancellationToken)
+        DateTime? modifiedBefore, CancellationToken cancellationToken, string nameContains = "")
     {
         var largest = new PriorityQueue<(Folder Folder, FileEntry File), long>();
         var pending = new Stack<Folder>();
-        pending.Push(_folders[path]);
+        if (!_folders.TryGetValue(path, out var startFolder))
+            return new FileSearchResult(0, []);
+        pending.Push(startFolder);
         var matches = 0;
         var minimumBytes = minimumMiB * 1024 * 1024;
+        var filterName = nameContains.Trim();
         while (pending.TryPop(out var folder))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -173,7 +207,8 @@ public sealed class ScanIndex
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (file.Size < minimumBytes || modifiedBefore is { } cutoff && file.Modified >= cutoff ||
-                    extension.Length > 0 && !Path.GetExtension(file.Name.AsSpan()).Equals(extension.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                    extension.Length > 0 && !Path.GetExtension(file.Name.AsSpan()).Equals(extension.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                    filterName.Length > 0 && !file.Name.Contains(filterName, StringComparison.OrdinalIgnoreCase))
                     continue;
                 matches++;
                 if (largest.Count < MaximumRows)

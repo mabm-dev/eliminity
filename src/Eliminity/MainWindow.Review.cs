@@ -3,13 +3,15 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Eliminity.Models;
+using Eliminity.Services;
+using Microsoft.Win32;
 
 namespace Eliminity;
 
 public partial class MainWindow
 {
     private readonly Dictionary<string, ManualReview> _manualReviews = [];
-    private bool _manualReviewsDirty;
+    private bool _sessionDirty;
 
     private AnalysisItem? SelectedFile => GetSelectedFile(ActiveFilesGrid.SelectedItem);
 
@@ -94,11 +96,69 @@ public partial class MainWindow
                 : notes.Text.Trim();
             _manualReviews[file.ElementId] = new ManualReview(file, status, note);
         }
-        _manualReviewsDirty = true;
+        _sessionDirty = true;
+        RefreshAllReviews();
+    }
+
+    private void RemoveReview_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reportBusy)
+            return;
+        var selected = ReviewGrid.SelectedItems.OfType<ManualReview>().ToArray();
+        if (selected.Length == 0)
+        {
+            MessageBox.Show(this, "Selecciona uno o varios archivos de la lista de revisión.", "Lista de revisión");
+            return;
+        }
+
+        foreach (var review in selected)
+            _manualReviews.Remove(review.File.ElementId);
+        _sessionDirty = true;
+        RefreshAllReviews();
+    }
+
+    private void ExportReview_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reportBusy)
+            return;
+        var rows = _manualReviews.Values.OrderBy(review => review.Status)
+            .ThenBy(review => review.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (rows.Length == 0)
+        {
+            MessageBox.Show(this, "La lista de revisión está vacía.", "Exportar lista");
+            return;
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Exportar lista de revisión",
+            Filter = "Markdown (*.md)|*.md|CSV (*.csv)|*.csv",
+            DefaultExt = ".md",
+            FileName = $"Eliminity-revision-{DateTime.Now:yyyy-MM-dd}.md"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var isCsv = string.Equals(Path.GetExtension(dialog.FileName), ".csv", StringComparison.OrdinalIgnoreCase);
+            var content = isCsv
+                ? ReviewExportService.BuildCsv(rows)
+                : ReviewExportService.BuildMarkdown(_scanIndex?.Root, _scanMachineName ?? Environment.MachineName, rows, _reviews);
+            ReviewExportService.WriteUtf8File(dialog.FileName, content);
+            MessageBox.Show(this, $"Lista exportada ({rows.Length:N0} elemento(s)) a:\n{dialog.FileName}",
+                "Lista exportada", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception exception) when (IsReportError(exception))
+        {
+            MessageBox.Show(this, exception.Message, "No se pudo exportar la lista", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void RefreshAllReviews()
+    {
         foreach (var row in _results.Concat(IndexedFilesGrid.Items.OfType<AnalysisItem>()))
             ApplyReview(row);
-        ResultsGrid.Items.Refresh();
-        IndexedFilesGrid.Items.Refresh();
         RebuildDuplicateGroups();
         RefreshReviewList();
     }
@@ -114,9 +174,9 @@ public partial class MainWindow
         ReviewGrid.SelectedItem = rows.FirstOrDefault(review => review.File.ElementId == selectedId);
     }
 
-    private bool ConfirmDiscardManualChanges() => !_manualReviewsDirty ||
-        MessageBox.Show(this, "Hay cambios en la lista de revisión sin guardar. ¿Quieres descartarlos?",
-            "Lista de revisión", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    private bool ConfirmDiscardUnsavedChanges() => !_sessionDirty ||
+        MessageBox.Show(this, "Hay cambios de revisión o valoraciones sin guardar. ¿Quieres descartarlos?",
+            "Cambios sin guardar", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private void OpenFileLocation_Click(object sender, RoutedEventArgs e)
     {
@@ -125,26 +185,50 @@ public partial class MainWindow
             MessageBox.Show(this, "Selecciona un archivo.", "Abrir ubicación");
             return;
         }
+        OpenPathInExplorer(this, file.Path, preferSelectFile: true);
+    }
 
+    internal static void OpenPathInExplorer(Window owner, string path, bool preferSelectFile)
+    {
         try
         {
-            var folder = Path.GetDirectoryName(file.Path);
-            if (folder is null || !Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
             {
-                MessageBox.Show(this, "La ubicación del archivo no está disponible.", "Abrir ubicación");
+                MessageBox.Show(owner, "La ubicación indicada no está disponible.", "Abrir ubicación");
                 return;
             }
+
+            var explorerExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            if (preferSelectFile && !path.Contains('"') && File.Exists(path))
+            {
+                var select = new ProcessStartInfo
+                {
+                    FileName = explorerExe,
+                    Arguments = $"/select,\"{path}\"",
+                    UseShellExecute = false
+                };
+                using var process = Process.Start(select);
+                return;
+            }
+
+            var folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
+            if (folder is null || !Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
+            {
+                MessageBox.Show(owner, "La ubicación del archivo no está disponible.", "Abrir ubicación");
+                return;
+            }
+
             var explorer = new ProcessStartInfo
             {
-                FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                FileName = explorerExe,
                 UseShellExecute = false
             };
             explorer.ArgumentList.Add(folder);
-            using var process = Process.Start(explorer);
+            using var folderProcess = Process.Start(explorer);
         }
         catch (Exception exception) when (exception is IOException or ArgumentException or System.ComponentModel.Win32Exception)
         {
-            MessageBox.Show(this, exception.Message, "No se pudo abrir la ubicación", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(owner, exception.Message, "No se pudo abrir la ubicación", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

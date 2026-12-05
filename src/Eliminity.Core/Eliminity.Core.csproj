@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Product>Eliminity</Product>
+    <Description>Motor de solo lectura para análisis de espacio, duplicados, informes y comparaciones de Eliminity.</Description>
+    <Version>0.5.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Eliminity" />
+    <InternalsVisibleTo Include="eliminity-cli" />
+    <InternalsVisibleTo Include="Eliminity.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,7 +1,7 @@
 <Window x:Class="Eliminity.ComparisonWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Comparar análisis" Width="1050" Height="725" MinWidth="720" MinHeight="440"
+        Title="Comparar análisis" Icon="Assets/Eliminity.ico" Width="1050" Height="725" MinWidth="720" MinHeight="440"
         WindowStartupLocation="CenterOwner">
   <Window.Resources>
     <Style TargetType="DataGrid">
@@ -13,14 +13,20 @@
   <Grid Margin="20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
+      <RowDefinition Height="*" MinHeight="120" />
+      <RowDefinition Height="6" />
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
+      <RowDefinition Height="*" MinHeight="120" />
     </Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,8">
       <TextBlock x:Name="ReportDates" TextWrapping="Wrap" FontWeight="SemiBold" />
       <TextBlock x:Name="CoverageNote" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="#555" />
-      <TextBlock x:Name="FolderCount" Margin="0,8,0,0" />
+      <DockPanel Margin="0,8,0,0">
+        <CheckBox DockPanel.Dock="Right" x:Name="DirectChangesOnlyBox"
+                  Content="Solo cambio directo por carpeta (sin acumular subcarpetas)"
+                  VerticalAlignment="Center" Checked="DirectChangesOnly_Changed" Unchecked="DirectChangesOnly_Changed" />
+        <TextBlock x:Name="FolderCount" VerticalAlignment="Center" />
+      </DockPanel>
     </StackPanel>
     <DataGrid Grid.Row="1" x:Name="FoldersGrid" MouseDoubleClick="ShowSelectedFolder_Click">
       <DataGrid.Columns>
@@ -31,12 +37,17 @@
         <DataGridTextColumn Header="Estado" Binding="{Binding Status}" Width="165" />
       </DataGrid.Columns>
     </DataGrid>
-    <DockPanel Grid.Row="2" Margin="0,12,0,8">
-      <Button Content="Ver archivos de la carpeta" Click="ShowSelectedFolder_Click" />
-      <Button Content="Ver todos los archivos" Click="ShowAllFiles_Click" />
+    <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
+    <DockPanel Grid.Row="3" Margin="0,6,0,8">
+      <WrapPanel DockPanel.Dock="Left">
+        <Button Content="Ver archivos de la carpeta" Click="ShowSelectedFolder_Click" />
+        <Button Content="Ver todos los archivos" Click="ShowAllFiles_Click" />
+        <Button Content="Abrir ubicación" Click="OpenLocation_Click" />
+        <Button Content="Copiar ruta" Click="CopyPath_Click" />
+      </WrapPanel>
       <TextBlock x:Name="FileCount" VerticalAlignment="Center" TextWrapping="Wrap" />
     </DockPanel>
-    <DataGrid Grid.Row="3" x:Name="FilesGrid">
+    <DataGrid Grid.Row="4" x:Name="FilesGrid">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Archivo" Binding="{Binding Path}" Width="*" />
         <DataGridTextColumn Header="Antes" Binding="{Binding BeforeDisplay}" SortMemberPath="Before" Width="95" />

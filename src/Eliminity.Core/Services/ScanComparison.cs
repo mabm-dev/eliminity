@@ -27,10 +27,31 @@ internal sealed class ScanComparison
         _afterCoverage = new Coverage(After);
     }
 
-    public ComparisonRows CompareFolders() => Rank(_before.FolderPaths.Union(_after.FolderPaths, Paths)
-        .Where(path => !Paths.Equals(path, Root))
-        .Select(path => CreateChange(path, _before.GetFolderSize(path), _after.GetFolderSize(path), folder: true))
-        .OfType<SizeChange>(), CancellationToken.None);
+    public ComparisonRows CompareFolders(bool directChangesOnly = false)
+    {
+        var folders = _before.FolderPaths.Union(_after.FolderPaths, Paths);
+        if (!directChangesOnly)
+            folders = folders.Where(path => !Paths.Equals(path, Root));
+
+        return Rank(folders
+            .Select(path => directChangesOnly
+                ? CreateDirectFolderChange(path, _before.GetDirectFolderSize(path), _after.GetDirectFolderSize(path))
+                : CreateChange(path, _before.GetFolderSize(path), _after.GetFolderSize(path), folder: true))
+            .OfType<SizeChange>(), CancellationToken.None);
+    }
+
+    private SizeChange? CreateDirectFolderChange(string path, long? before, long? after)
+    {
+        if (before == after)
+            return null;
+        if (!_beforeCoverage.IsDirectKnown(path) || !_afterCoverage.IsDirectKnown(path))
+            return new(path, before, after, null, "Total sin confirmar");
+        if (before is null)
+            return new(path, null, after, after, "Nuevo");
+        if (after is null)
+            return new(path, before, null, -before, "Eliminado");
+        return new(path, before, after, after - before, "Cambio directo");
+    }
 
     public ComparisonRows CompareFiles(string path, CancellationToken cancellationToken) =>
         Rank(EnumerateFileChanges(path, cancellationToken), cancellationToken);
@@ -85,6 +106,7 @@ internal sealed class ScanComparison
         private readonly HashSet<string> _paths = new(Paths);
         private readonly HashSet<string> _subtrees = new(Paths);
         private readonly HashSet<string> _affectedTotals = new(Paths);
+        private readonly HashSet<string> _directAffected = new(Paths);
 
         public Coverage(ScanReportData report)
         {
@@ -96,12 +118,25 @@ internal sealed class ScanComparison
                 _paths.Add(issue.Path);
                 if (issue.IncludesSubfolders)
                     _subtrees.Add(issue.Path);
+                else if (Path.GetDirectoryName(issue.Path) is { } directParent)
+                    _directAffected.Add(directParent);
                 for (var parent = Path.GetDirectoryName(issue.Path); parent is not null; parent = Path.GetDirectoryName(parent))
                     _affectedTotals.Add(parent);
             }
         }
 
         public bool HasGaps => _unknown || _paths.Count > 0;
+
+        public bool IsDirectKnown(string folder)
+        {
+            if (_unknown || _paths.Contains(folder) || _directAffected.Contains(folder))
+                return false;
+            if (_subtrees.Count > 0)
+                for (var parent = Path.GetDirectoryName(folder); parent is not null; parent = Path.GetDirectoryName(parent))
+                    if (_subtrees.Contains(parent))
+                        return false;
+            return true;
+        }
 
         public bool IsKnown(string path, bool folder)
         {
@@ -142,5 +177,5 @@ internal sealed record SizeChange(string Path, long? Before, long? After, long? 
     public string AfterDisplay => FormatSize(After);
     public string DeltaDisplay => Delta is null ? "—" : (Delta >= 0 ? "+" : "−") + FormatSize(Math.Abs(Delta.Value));
 
-    private static string FormatSize(long? bytes) => bytes is null ? "—" : new FolderUsage("", bytes.Value).SizeDisplay;
+    private static string FormatSize(long? bytes) => bytes is null ? "—" : ByteSizeFormatter.Format(bytes.Value);
 }

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Eliminity.Core\Eliminity.Core.csproj" />
+    <ProjectReference Include="..\..\src\Eliminity.Cli\Eliminity.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Eliminity\Eliminity.csproj" />
+  </ItemGroup>
+</Project>

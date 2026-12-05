@@ -12,7 +12,10 @@ internal static class ScanReportStore
 
     public static void Save(string path, ScanIndex index, ScanReportData data)
     {
-        var temporaryPath = Path.Combine(Path.GetDirectoryName(path)!, $".eliminity-{Guid.NewGuid():N}.tmp");
+        var fullPath = Path.GetFullPath(path);
+        var directory = Path.GetDirectoryName(fullPath)
+            ?? throw new InvalidDataException("La ruta de guardado no es válida.");
+        var temporaryPath = Path.Combine(directory, $".eliminity-{Guid.NewGuid():N}.tmp");
         var created = false;
         try
         {
@@ -27,13 +30,16 @@ internal static class ScanReportStore
                 }
                 JsonSerializer.Serialize(compressed, data);
             }
-            File.Move(temporaryPath, path, overwrite: true);
+            File.Move(temporaryPath, fullPath, overwrite: true);
             created = false;
         }
         finally
         {
             if (created)
-                File.Delete(temporaryPath);
+            {
+                try { File.Delete(temporaryPath); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 
@@ -72,9 +78,9 @@ internal sealed record ScanReportData(
     DateTimeOffset ScanDate, bool IsPartial, int FilesVisited, long BytesVisited, int Skipped,
     AnalysisItem[] Findings, PendingQuery[] Queries, Dictionary<string, ImportedAssessment> Reviews,
     ScanReportView View, ImportedAssessment[]? ProjectReviews = null, ManualReview[]? ManualReviews = null,
-    ScanIssue[]? Issues = null);
+    ScanIssue[]? Issues = null, string? MachineName = null, string? VolumeLabel = null);
 
 internal sealed record ScanReportView(
     string Folder, string Extension, double MinimumMiB, DateTime? Before, bool ExplorerSelected,
     bool DuplicatesSelected = false, bool ReviewSelected = false, string? SelectedReviewId = null,
-    bool CoverageSelected = false);
+    bool CoverageSelected = false, string NameContains = "");

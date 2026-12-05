@@ -1,8 +1,39 @@
 <Window x:Class="Eliminity.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Eliminity" Height="760" Width="1120" MinHeight="560" MinWidth="860">
-  <Grid Margin="24">
+        Title="Eliminity" Icon="Assets/Eliminity.ico" Height="790" Width="1160" MinHeight="580" MinWidth="900">
+  <Window.Resources>
+    <Style x:Key="AnalysisRowStyle" TargetType="DataGridRow">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding ReviewStatus}" Value="Conservar">
+          <Setter Property="Background" Value="#E8F5E9" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding ManualStatusDisplay}" Value="Conservar">
+          <Setter Property="Background" Value="#E8F5E9" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="ReviewRowStyle" TargetType="DataGridRow">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Conservar">
+          <Setter Property="Background" Value="#E8F5E9" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding ProjectVerdict}" Value="Conservar">
+          <Setter Property="Background" Value="#E8F5E9" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <ContextMenu x:Key="FileGridContextMenu">
+      <MenuItem Header="Marcar revisión…" Click="MarkReview_Click" />
+      <MenuItem Header="Abrir ubicación" Click="OpenFileLocation_Click" />
+      <MenuItem Header="Copiar ruta (Ctrl+C)" Click="CopyPath_Click" />
+      <Separator />
+      <MenuItem Header="Copiar consulta para proyecto" Click="CopyProjectQuery_Click" />
+      <MenuItem Header="Ver evidencia" Click="ShowEvidence_Click" />
+      <MenuItem Header="Importar respuesta" Click="ImportResponse_Click" />
+    </ContextMenu>
+  </Window.Resources>
+  <Grid Margin="20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -10,13 +41,23 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
     <StackPanel>
-      <TextBlock Text="Eliminity" FontSize="28" FontWeight="SemiBold" />
-      <TextBlock Text="Analiza el espacio ocupado sin modificar ningún archivo." Foreground="#555" Margin="0,4,0,18" />
+      <DockPanel>
+        <TextBlock x:Name="MachineBadgeText" DockPanel.Dock="Right" VerticalAlignment="Bottom" Foreground="#555" Margin="0,0,0,4" />
+        <TextBlock Text="Eliminity" FontSize="26" FontWeight="SemiBold" />
+      </DockPanel>
+      <TextBlock Text="Analiza el espacio ocupado sin modificar ningún archivo." Foreground="#555" Margin="0,2,0,12" />
+      <DockPanel Margin="0,0,0,8">
+        <Label Content="Unidades" Target="{Binding ElementName=DrivesBox}" VerticalAlignment="Center" Padding="0,0,8,0" />
+        <Button DockPanel.Dock="Right" x:Name="RefreshDrivesButton" Content="Actualizar" Click="RefreshDrives_Click" Margin="8,0,0,0" />
+        <ComboBox x:Name="DrivesBox" DisplayMemberPath="DisplayText" SelectionChanged="DrivesBox_SelectionChanged"
+                  AutomationProperties.Name="Unidades internas y USB" VerticalContentAlignment="Center" />
+      </DockPanel>
       <DockPanel>
         <Button DockPanel.Dock="Right" x:Name="ChooseFolderButton" Content="Elegir carpeta" Click="ChooseFolder_Click" Margin="8,0,0,0" />
-        <TextBox x:Name="TargetPathBox" Padding="8" VerticalContentAlignment="Center" />
+        <TextBox x:Name="TargetPathBox" Padding="8" VerticalContentAlignment="Center"
+                 KeyDown="TargetPathBox_KeyDown" TextChanged="TargetPathBox_TextChanged" />
       </DockPanel>
-      <WrapPanel Margin="0,12,0,0">
+      <WrapPanel Margin="0,10,0,0">
         <Button x:Name="AnalyzeButton" Content="Exploración rápida" Click="Analyze_Click" Background="{StaticResource AccentBrush}" Foreground="White" />
         <Button x:Name="DuplicatesButton" Content="Buscar duplicados en esta carpeta" Click="Duplicates_Click" />
         <Label Content="Mín. duplicados (MiB)" Target="{Binding ElementName=DuplicateMinimumBox}" />
@@ -27,10 +68,10 @@
         <Button x:Name="CompareReportsButton" Content="Comparar dos análisis…" Click="CompareReports_Click" />
       </WrapPanel>
     </StackPanel>
-    <Border Grid.Row="1" Margin="0,18,0,12" Padding="12" Background="#F4F6F8" CornerRadius="4">
+    <Border Grid.Row="1" Margin="0,14,0,10" Padding="12" Background="#F4F6F8" CornerRadius="4">
       <StackPanel>
-        <TextBlock x:Name="StatusText" Text="Elige una carpeta o una unidad para empezar." />
-        <TextBlock x:Name="LocalSummaryText" Foreground="#555" Margin="0,6,0,0" TextWrapping="Wrap" />
+        <TextBlock x:Name="StatusText" Text="Elige una unidad o carpeta para empezar." />
+        <TextBlock x:Name="LocalSummaryText" Foreground="#555" Margin="0,4,0,0" TextWrapping="Wrap" />
         <DockPanel Margin="0,8,0,0">
           <Button DockPanel.Dock="Right" x:Name="ExploreFolderButton" Content="Ver subcarpeta" Click="ExploreFolder_Click" IsEnabled="False" />
           <ComboBox x:Name="FolderSummaryBox" SelectedValuePath="Path" SelectionChanged="FolderSummary_SelectionChanged" AutomationProperties.Name="Subcarpetas principales por tamaño">
@@ -46,7 +87,7 @@
         <ProgressBar x:Name="ProgressBar" Height="5" Margin="0,8,0,0" IsIndeterminate="False" />
       </StackPanel>
     </Border>
-    <TabControl Grid.Row="2" x:Name="ResultsTabs">
+    <TabControl Grid.Row="2" x:Name="ResultsTabs" SelectionChanged="ResultsTabs_SelectionChanged">
       <TabItem x:Name="HomeTab" Header="Inicio">
         <DockPanel Margin="12">
           <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -58,28 +99,49 @@
             <Button x:Name="ForgetRecentButton" Content="Quitar de recientes" Click="ForgetRecent_Click" IsEnabled="False" />
           </WrapPanel>
           <DataGrid x:Name="RecentReportsGrid" IsReadOnly="True" AutoGenerateColumns="False"
-                    CanUserAddRows="False" SelectionMode="Single" SelectionChanged="RecentSelection_Changed">
+                    CanUserAddRows="False" SelectionMode="Single" SelectionChanged="RecentSelection_Changed"
+                    MouseDoubleClick="ContinueReview_Click">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="Informe" Binding="{Binding Name}" Width="180" />
+              <DataGridTextColumn Header="Informe" Binding="{Binding Name}" Width="170" />
+              <DataGridTextColumn Header="Equipo" Binding="{Binding MachineDisplay}" Width="120" />
               <DataGridTextColumn Header="Ubicación analizada" Binding="{Binding Root}" Width="*" />
               <DataGridTextColumn Header="Fecha" Binding="{Binding ScanDateDisplay}" SortMemberPath="ScanDate" Width="135" />
-              <DataGridTextColumn Header="Recorrido" Binding="{Binding Coverage}" Width="90" />
-              <DataGridTextColumn Header="Pendientes" Binding="{Binding Pending}" Width="85" />
+              <DataGridTextColumn Header="Recorrido" Binding="{Binding Coverage}" Width="85" />
+              <DataGridTextColumn Header="Pendientes" Binding="{Binding Pending}" Width="80" />
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
       </TabItem>
       <TabItem x:Name="FindingsTab" Header="Hallazgos">
-        <DataGrid x:Name="ResultsGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Extended">
-          <DataGrid.Columns>
-            <DataGridTextColumn Header="Hallazgo" Binding="{Binding Finding}" Width="150" />
-            <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
-            <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="160" />
-            <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="165" />
-            <DataGridTextColumn Header="Mi estado" Binding="{Binding ManualStatusDisplay}" Width="95" />
-            <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
-          </DataGrid.Columns>
-        </DataGrid>
+        <DockPanel Margin="8">
+          <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Label Content="Buscar" Target="{Binding ElementName=FindingsSearchBox}" />
+            <TextBox x:Name="FindingsSearchBox" Width="220" Margin="0,0,8,0" VerticalContentAlignment="Center"
+                     TextChanged="FindingsFilter_Changed" />
+            <Label Content="Tipo" Target="{Binding ElementName=FindingsTypeBox}" />
+            <ComboBox x:Name="FindingsTypeBox" Width="190" Margin="0,0,8,0" SelectedIndex="0"
+                      SelectionChanged="FindingsFilter_Changed">
+              <ComboBoxItem Content="Todos" />
+              <ComboBoxItem Content="Archivo grande" />
+              <ComboBoxItem Content="Archivo antiguo" />
+              <ComboBoxItem Content="Archivo grande y antiguo" />
+              <ComboBoxItem Content="Duplicado confirmado" />
+            </ComboBox>
+            <TextBlock x:Name="FindingsFilterStatusText" VerticalAlignment="Center" Foreground="#555" />
+          </WrapPanel>
+          <DataGrid x:Name="ResultsGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"
+                    SelectionMode="Extended" RowStyle="{StaticResource AnalysisRowStyle}"
+                    ContextMenu="{StaticResource FileGridContextMenu}" PreviewKeyDown="FileGrid_PreviewKeyDown">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Hallazgo" Binding="{Binding Finding}" Width="165" />
+              <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
+              <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="150" />
+              <DataGridTextColumn Header="Revisión" Binding="{Binding ReviewStatus}" Width="155" />
+              <DataGridTextColumn Header="Mi estado" Binding="{Binding ManualStatusDisplay}" Width="95" />
+              <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
       </TabItem>
       <TabItem x:Name="ExplorerTab" Header="Explorador" IsEnabled="False">
         <Grid Margin="8">
@@ -90,13 +152,17 @@
           </Grid.RowDefinitions>
           <DockPanel Margin="0,0,0,8">
             <Button x:Name="UpButton" Content="Subir" Click="Up_Click" />
+            <Button DockPanel.Dock="Right" x:Name="ExplorerDuplicatesButton" Content="Buscar duplicados aquí"
+                    Click="ExplorerDuplicates_Click" Margin="8,0,0,0" />
             <TextBlock x:Name="ExplorerPathText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <Label Content="Nombre" Target="{Binding ElementName=NameFilterBox}" />
+            <TextBox x:Name="NameFilterBox" Width="130" Margin="0,0,8,0" VerticalContentAlignment="Center" KeyDown="FilterBox_KeyDown" />
             <Label Content="Extensión" Target="{Binding ElementName=ExtensionBox}" />
-            <TextBox x:Name="ExtensionBox" Width="75" Margin="0,0,8,0" VerticalContentAlignment="Center" />
+            <TextBox x:Name="ExtensionBox" Width="75" Margin="0,0,8,0" VerticalContentAlignment="Center" KeyDown="FilterBox_KeyDown" />
             <Label Content="Mín. MiB" Target="{Binding ElementName=MinimumSizeBox}" />
-            <TextBox x:Name="MinimumSizeBox" Width="65" Margin="0,0,8,0" VerticalContentAlignment="Center" />
+            <TextBox x:Name="MinimumSizeBox" Width="65" Margin="0,0,8,0" VerticalContentAlignment="Center" KeyDown="FilterBox_KeyDown" />
             <Label Content="Modificado antes de" Target="{Binding ElementName=BeforeDateBox}" />
             <DatePicker x:Name="BeforeDateBox" Margin="0,0,8,0" />
             <Button Content="Aplicar" Click="Filter_Click" />
@@ -104,10 +170,11 @@
           </WrapPanel>
           <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="280" />
-              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="280" MinWidth="160" />
+              <ColumnDefinition Width="6" />
+              <ColumnDefinition Width="*" MinWidth="260" />
             </Grid.ColumnDefinitions>
-            <DockPanel Margin="0,0,8,0">
+            <DockPanel Margin="0,0,2,0">
               <Button DockPanel.Dock="Bottom" Content="Abrir subcarpeta" Click="OpenIndexedFolder_Click" Margin="0,6,0,0" />
               <DataGrid x:Name="IndexedFoldersGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" MouseDoubleClick="OpenIndexedFolder_Click">
                 <DataGrid.Columns>
@@ -116,9 +183,12 @@
                 </DataGrid.Columns>
               </DataGrid>
             </DockPanel>
-            <DockPanel Grid.Column="1">
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
+            <DockPanel Grid.Column="2" Margin="2,0,0,0">
               <TextBlock x:Name="FileFilterStatusText" DockPanel.Dock="Bottom" Margin="0,6,0,0" TextWrapping="Wrap" />
-              <DataGrid x:Name="IndexedFilesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended">
+              <DataGrid x:Name="IndexedFilesGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended"
+                        RowStyle="{StaticResource AnalysisRowStyle}"
+                        ContextMenu="{StaticResource FileGridContextMenu}" PreviewKeyDown="FileGrid_PreviewKeyDown">
                 <DataGrid.Columns>
                   <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="95" />
                   <DataGridTextColumn Header="Modificado" Binding="{Binding LastWriteTime}" Width="140" />
@@ -132,14 +202,29 @@
         </Grid>
       </TabItem>
       <TabItem x:Name="DuplicatesTab" Header="Duplicados">
-        <DockPanel Margin="8">
-          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <ComboBox x:Name="DuplicateGroupsBox" DisplayMemberPath="Title"
-                      SelectionChanged="DuplicateGroup_SelectionChanged" AutomationProperties.Name="Grupos de duplicados" />
-            <TextBlock x:Name="DuplicateEstimateText" Margin="0,6,0,0" TextWrapping="Wrap" />
-          </StackPanel>
-          <DataGrid x:Name="DuplicateFilesGrid" IsReadOnly="True" AutoGenerateColumns="False"
-                    CanUserAddRows="False" SelectionMode="Extended">
+        <Grid Margin="8">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="100" />
+            <RowDefinition Height="6" />
+            <RowDefinition Height="*" MinHeight="100" />
+          </Grid.RowDefinitions>
+          <TextBlock x:Name="DuplicateEstimateText" Margin="0,0,0,8" TextWrapping="Wrap" />
+          <DataGrid Grid.Row="1" x:Name="DuplicateGroupsGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Single" SelectionChanged="DuplicateGroup_SelectionChanged"
+                    AutomationProperties.Name="Grupos de duplicados">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Archivo" Binding="{Binding ShortName}" Width="220" />
+              <DataGridTextColumn Header="Rutas" Binding="{Binding CopyCount}" Width="65" />
+              <DataGridTextColumn Header="Tamaño" Binding="{Binding FileSizeDisplay}" SortMemberPath="FileSizeBytes" Width="95" />
+              <DataGridTextColumn Header="Recuperable est." Binding="{Binding RecoverableDisplay}" SortMemberPath="RecoverableBytes" Width="120" />
+              <DataGridTextColumn Header="Ruta principal" Binding="{Binding Name}" Width="*" />
+            </DataGrid.Columns>
+          </DataGrid>
+          <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" />
+          <DataGrid Grid.Row="3" x:Name="DuplicateFilesGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Extended" RowStyle="{StaticResource AnalysisRowStyle}"
+                    ContextMenu="{StaticResource FileGridContextMenu}" PreviewKeyDown="FileGrid_PreviewKeyDown">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
               <DataGridTextColumn Header="Tamaño" Binding="{Binding SizeDisplay}" SortMemberPath="SizeBytes" Width="88" />
@@ -149,14 +234,19 @@
               <DataGridTextColumn Header="Mi estado" Binding="{Binding ManualStatusDisplay}" Width="95" />
             </DataGrid.Columns>
           </DataGrid>
-        </DockPanel>
+        </Grid>
       </TabItem>
       <TabItem x:Name="ReviewTab" Header="Lista de revisión">
         <DockPanel Margin="8">
           <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap"
                      Text="Añade archivos desde cualquier pestaña con Marcar revisión. Guarda el análisis para retomar la lista más adelante." />
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button x:Name="RemoveReviewButton" Content="Quitar de la lista" Click="RemoveReview_Click" />
+            <Button x:Name="ExportReviewButton" Content="Exportar lista…" Click="ExportReview_Click" />
+          </WrapPanel>
           <DataGrid x:Name="ReviewGrid" IsReadOnly="True" AutoGenerateColumns="False"
-                    CanUserAddRows="False" SelectionMode="Extended">
+                    CanUserAddRows="False" SelectionMode="Extended" RowStyle="{StaticResource ReviewRowStyle}"
+                    ContextMenu="{StaticResource FileGridContextMenu}" PreviewKeyDown="FileGrid_PreviewKeyDown">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Estado" Binding="{Binding State}" Width="100" />
               <DataGridTextColumn Header="Archivo" Binding="{Binding Path}" Width="*" />
@@ -168,24 +258,75 @@
       </TabItem>
       <TabItem x:Name="CoverageTab" Header="Sin revisar">
         <DockPanel Margin="8">
-          <TextBlock x:Name="CoverageStatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
-                     Text="Aquí aparecerán las rutas pendientes y las omisiones del análisis." />
-          <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock x:Name="CoverageStatusText" TextWrapping="Wrap"
+                       Text="Aquí aparecerán las rutas pendientes y las omisiones del análisis." />
+            <WrapPanel Margin="0,8,0,0">
+              <Label Content="Buscar" Target="{Binding ElementName=CoverageSearchBox}" />
+              <TextBox x:Name="CoverageSearchBox" Width="220" Margin="0,0,8,0" VerticalContentAlignment="Center"
+                       TextChanged="CoverageFilter_Changed" />
+              <Label Content="Motivo" Target="{Binding ElementName=CoverageKindBox}" />
+              <ComboBox x:Name="CoverageKindBox" Width="230" SelectedIndex="0" SelectionChanged="CoverageFilter_Changed">
+                <ComboBoxItem Content="Todos" />
+                <ComboBoxItem Content="Recorrido detenido" />
+                <ComboBoxItem Content="Sin permiso" />
+                <ComboBoxItem Content="Enlace o punto de montaje" />
+                <ComboBoxItem Content="Archivo solo en la nube (no descargado)" />
+                <ComboBoxItem Content="Archivo modificado durante la comprobación" />
+                <ComboBoxItem Content="Error de lectura" />
+              </ComboBox>
+            </WrapPanel>
+          </StackPanel>
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button Content="Abrir ubicación" Click="OpenCoverageLocation_Click" />
             <Button Content="Copiar ruta" Click="CopyCoveragePath_Click" />
-          </DockPanel>
+          </WrapPanel>
           <DataGrid x:Name="CoverageGrid" IsReadOnly="True" AutoGenerateColumns="False"
                     CanUserAddRows="False" SelectionMode="Single">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Estado" Binding="{Binding State}" Width="95" />
               <DataGridTextColumn Header="Ruta" Binding="{Binding Path}" Width="*" />
-              <DataGridTextColumn Header="Motivo" Binding="{Binding Reason}" Width="235" />
+              <DataGridTextColumn Header="Motivo" Binding="{Binding Reason}" Width="245" />
               <DataGridTextColumn Header="Etapa" Binding="{Binding Stage}" Width="145" />
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>
       </TabItem>
+      <TabItem x:Name="AppsTab" Header="Aplicaciones">
+        <DockPanel Margin="8">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock x:Name="AppsStatusText" TextWrapping="Wrap"
+                       Text="Inventario en solo lectura de aplicaciones registradas en Windows. La fecha de instalación no demuestra falta de uso." />
+            <WrapPanel Margin="0,8,0,0">
+              <Label Content="Buscar" Target="{Binding ElementName=AppsSearchBox}" />
+              <TextBox x:Name="AppsSearchBox" Width="220" Margin="0,0,8,0" VerticalContentAlignment="Center"
+                       TextChanged="AppsFilter_Changed" />
+              <CheckBox x:Name="AppsDriveOnlyCheck" Content="Solo en la unidad seleccionada" VerticalAlignment="Center"
+                        Margin="0,0,12,0" Checked="AppsFilter_Changed" Unchecked="AppsFilter_Changed" />
+              <Button x:Name="RefreshAppsButton" Content="Actualizar inventario" Click="RefreshApps_Click" />
+            </WrapPanel>
+          </StackPanel>
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button Content="Abrir ubicación" Click="OpenAppLocation_Click" />
+            <Button Content="Copiar ruta" Click="CopyAppLocation_Click" />
+            <Button Content="Abrir Aplicaciones instaladas de Windows" Click="OpenWindowsAppsSettings_Click" />
+          </WrapPanel>
+          <DataGrid x:Name="InstalledAppsGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                    CanUserAddRows="False" SelectionMode="Single">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Aplicación" Binding="{Binding Name}" Width="220" />
+              <DataGridTextColumn Header="Versión" Binding="{Binding Version}" Width="95" />
+              <DataGridTextColumn Header="Editor" Binding="{Binding Publisher}" Width="160" />
+              <DataGridTextColumn Header="Tamaño est." Binding="{Binding SizeDisplay}" SortMemberPath="EstimatedBytes" Width="95" />
+              <DataGridTextColumn Header="En unidad" Binding="{Binding OnSelectedDrive}" Width="85" />
+              <DataGridTextColumn Header="Uso" Binding="{Binding UsageStatus}" Width="115" />
+              <DataGridTextColumn Header="Ubicación" Binding="{Binding InstallLocation}" Width="*" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
     </TabControl>
-    <StackPanel Grid.Row="3" Margin="0,12,0,0">
+    <StackPanel Grid.Row="3" Margin="0,10,0,0">
       <TextBlock x:Name="SummaryText" Margin="0,0,0,6" Foreground="#555" />
       <WrapPanel>
         <WrapPanel.Style>
@@ -195,6 +336,9 @@
                 <Setter Property="Visibility" Value="Collapsed" />
               </DataTrigger>
               <DataTrigger Binding="{Binding IsSelected, ElementName=CoverageTab}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IsSelected, ElementName=AppsTab}" Value="True">
                 <Setter Property="Visibility" Value="Collapsed" />
               </DataTrigger>
             </Style.Triggers>

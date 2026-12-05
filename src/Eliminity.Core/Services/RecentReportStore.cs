@@ -5,18 +5,19 @@ using Eliminity.Models;
 namespace Eliminity.Services;
 
 internal sealed record RecentReport(
-    string Path, string Root, DateTimeOffset ScanDate, bool IsPartial, int Pending)
+    string Path, string Root, DateTimeOffset ScanDate, bool IsPartial, int Pending, string? MachineName = null)
 {
     public string Name => System.IO.Path.GetFileName(Path);
     public string ScanDateDisplay => ScanDate.LocalDateTime.ToString("g");
     public string Coverage => IsPartial ? "Parcial" : "Completo";
+    public string MachineDisplay => string.IsNullOrWhiteSpace(MachineName) ? "—" : MachineName;
 
     public static RecentReport FromReport(string path, string root, ScanReportData data)
     {
         var pending = (data.ManualReviews ?? [])
             .GroupBy(review => review.File.ElementId)
             .Count(reviews => reviews.Last().Status == ManualReviewStatus.Pending);
-        return new RecentReport(path, root, data.ScanDate, data.IsPartial, pending);
+        return new RecentReport(path, root, data.ScanDate, data.IsPartial, pending, data.MachineName);
     }
 }
 
@@ -72,7 +73,10 @@ internal sealed class RecentReportStore(string path)
         finally
         {
             if (created)
-                File.Delete(temporaryPath);
+            {
+                try { File.Delete(temporaryPath); }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            }
         }
         return updated;
     }

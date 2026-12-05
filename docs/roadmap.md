@@ -4,34 +4,27 @@
 
 - Funciona localmente y con permisos normales de usuario.
 - Nunca borra, mueve, desinstala ni modifica elementos analizados.
-- Una acción explícita del usuario es necesaria para guardar o copiar información.
+- Una acción explícita del usuario es necesaria para guardar, exportar o copiar información.
 
-## Corte 1: análisis local
+## Corte 1: análisis local (implementado)
 
-Implementado en la base inicial:
+- Selector visual de unidades internas y USB con nombre del equipo, etiqueta, capacidad y espacio libre.
+- Recorrido local cancelable con soporte de rutas largas (`longPathAware`), sin seguir enlaces ni puntos de montaje y sin descargar archivos solo en la nube (Files On-Demand).
+- Detección de archivos grandes y antiguos con filtros rápidos en **Hallazgos** y **Sin revisar**.
+- Duplicados confirmados bajo demanda (desde la barra superior o desde cualquier subcarpeta del **Explorador** sin re-escanear), con pre-filtro rápido, detección de enlaces físicos (hardlinks), SHA-256 y vista maestro-detalle.
+- Explorador indexado con filtros por nombre, extensión, tamaño y fecha.
+- Copiar rutas (`Ctrl+C`), menú contextual y abrir ubicación seleccionando el archivo en Windows.
 
-- Elegir una carpeta o la raíz de una unidad.
-- Recorrer archivos sin seguir puntos de unión ni enlaces de directorio.
-- Mostrar archivos grandes y antiguos durante el análisis.
-- Detener el recorrido y conservar los resultados parciales.
-- Registrar omisiones de lectura sin detener el resto del análisis.
-- Detectar duplicados confirmados mediante tamaño y SHA-256 bajo demanda.
-- Copiar la ruta de un hallazgo.
+## Corte 2: decisión asistida (implementado)
 
-## Corte 2: decisión asistida
+- Consultas por proyecto con nombre del equipo, rutas y metadatos mínimos.
+- Importación validada de respuestas JSON (objeto o array, con o sin bloques Markdown) con confirmación previa.
+- Evidencia por elemento y proyecto, destacando **Conservar** visualmente cuando hay dependencia confirmada.
+- **Lista de revisión** manual con notas, estados, opción de quitar elementos y exportación a Markdown / CSV.
 
-- Seleccionar varios elementos.
-- Generar una consulta para un proyecto con rutas y metadatos mínimos.
-- Importar y validar una respuesta JSON de una sesión de IA.
-- Asociar evidencia a equipo, unidad, ruta y proyecto.
-- Destacar **Conservar** cuando una dependencia esté confirmada.
+## Corte 3: persistencia, comparación e inventario (implementado)
 
-## Corte 3: persistencia explícita
-
-- Guardar y abrir informes en una ubicación elegida por Miguel.
-- Mantener las revisiones de proyectos distintas entre sí.
-- Incluir metadatos de fecha, omisiones y estado parcial del análisis.
-
-## Verificación antes de analizar una unidad completa
-
-Crear una carpeta de prueba que tenga duplicados reales, archivos homónimos con contenido diferente y dos proyectos que apunten a copias distintas. Verificar que detener el análisis libera los archivos y que la herramienta no modifica nada.
+- Informes `.eliminity` con escritura atómica y metadatos de equipo y volumen.
+- Lista de análisis recientes para retomar revisiones.
+- Comparación entre dos análisis con cobertura detallada y modo **solo cambio directo por carpeta**.
+- Inventario de **Aplicaciones** instaladas en solo lectura con indicador de unidad seleccionada y acceso a Configuración de Windows.

@@ -6,5 +6,18 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Eliminity.ico</ApplicationIcon>
+    <Product>Eliminity</Product>
+    <Description>Analizador portátil y de solo lectura del espacio ocupado en Windows.</Description>
+    <Version>0.5.0</Version>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Eliminity.Core\Eliminity.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\Eliminity.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Eliminity.Tests" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>eliminity-cli</AssemblyName>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>..\Eliminity\app.manifest</ApplicationManifest>
+    <Product>Eliminity CLI</Product>
+    <Description>Interfaz de línea de comandos JSON en solo lectura de Eliminity.</Description>
+    <Version>0.5.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Eliminity.Core\Eliminity.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Eliminity.Tests" />
+  </ItemGroup>
+</Project>

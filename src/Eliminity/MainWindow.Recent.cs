@@ -28,16 +28,18 @@ public partial class MainWindow
 
     private async Task RememberRecentReportAsync(string path, string root, ScanReportData data)
     {
-        _recentRevision++;
+        var revision = ++_recentRevision;
         var recent = RecentReport.FromReport(path, root, data);
         try
         {
             var reports = await Task.Run(() => _recentStore.Remember(recent));
-            ShowRecentReports(reports, path);
+            if (revision == _recentRevision)
+                ShowRecentReports(reports, path);
         }
         catch (Exception exception) when (IsReportError(exception))
         {
-            RecentStatusText.Text = "El informe está disponible. No se pudo actualizar la lista de recientes.";
+            if (revision == _recentRevision)
+                RecentStatusText.Text = "El informe está disponible. No se pudo actualizar la lista de recientes.";
         }
     }
 

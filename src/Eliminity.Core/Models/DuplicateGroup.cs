@@ -1,7 +1,17 @@
+using Eliminity.Services;
+
 namespace Eliminity.Models;
 
 internal sealed record DuplicateGroup(string Name, AnalysisItem[] Copies)
 {
+    public string ShortName => System.IO.Path.GetFileName(Name);
+    public int CopyCount => Copies.Length;
+    public long FileSizeBytes => Copies[0].SizeBytes;
+    public string FileSizeDisplay => Copies[0].SizeDisplay;
+    public long? RecoverableBytes => EstimatedRecoverableBytes();
+    public string RecoverableDisplay => RecoverableBytes is { } bytes
+        ? ByteSizeFormatter.Format(bytes)
+        : "Sin confirmar";
     public string Title => $"{Name} · {Copies.Length:N0} rutas · {Copies[0].SizeDisplay} por archivo";
 
     public long? EstimatedRecoverableBytes()

@@ -1,6 +1,6 @@
 # Eliminity
 
-Eliminity será una aplicación portátil de Windows para revisar qué ocupa espacio en un disco y averiguar qué proyectos dependen de ello. Este documento es el punto de partida del proyecto. La aplicación está pendiente de implementar.
+Eliminity es una aplicación portátil de Windows (C# + WPF sobre .NET 8) para revisar qué ocupa espacio en un disco o carpeta, detectar duplicados y reunir valoraciones de qué proyectos dependen de cada archivo, siempre en modo de solo lectura.
 
 ## Cómo la usará Miguel
 
@@ -54,6 +54,35 @@ En Windows x64, abre el ejecutable portátil `Eliminity.exe` con doble clic. Inc
 dotnet publish src/Eliminity/Eliminity.csproj -c Release -p:PublishProfile=PortableWindowsX64
 ```
 
-El ejecutable queda en `dist/portable`. Para revisar archivos, selecciónalos en **Hallazgos**, **Explorador** o **Duplicados** y pulsa **Marcar revisión…**. Encontrarás sus estados y notas en **Lista de revisión**. **Abrir ubicación** abre la carpeta en Windows y **Guardar análisis…** guarda la lista en el informe.
+Para generar también la CLI en solo lectura con salida JSON (`dist/cli/eliminity-cli.exe`), pensada para integrarse con Toreto (vía llave SSH de comando fijo) o agentes de IA:
 
-La primera base está hecha con **C# + WPF (.NET 8)**. Incluye análisis local de una carpeta o unidad, cancelación, hallazgos parciales, omisiones de acceso, copia de rutas y comprobación opcional de duplicados por SHA-256. La hoja de ruta de los siguientes cortes está en [docs/roadmap.md](docs/roadmap.md).
+```powershell
+dotnet publish src/Eliminity.Cli/Eliminity.Cli.csproj -c Release -p:PublishProfile=PortableWindowsX64
+```
+
+Comandos principales de `eliminity-cli`:
+
+```powershell
+eliminity-cli drives --pretty
+eliminity-cli scan C:\Users\Miguel --out analisis.eliminity
+eliminity-cli duplicates D:\Modelos --min-mib 100 --out duplicados.eliminity
+eliminity-cli inspect duplicados.eliminity --ext .safetensors --duplicates
+eliminity-cli compare antes.eliminity despues.eliminity --direct
+eliminity-cli assess duplicados.eliminity --file valoraciones.json
+eliminity-cli apps --drive C:\
+```
+
+El ejecutable visual queda en `dist/portable` y el CLI en `dist/cli`. La solución se organiza en `Eliminity.Core` (motor compartido), `Eliminity` (app WPF), `Eliminity.Cli` (CLI JSON) y `Eliminity.Tests` (pruebas).
+
+Funcionalidades implementadas actualmente:
+
+- **Unidades y equipo**: muestra el nombre del equipo y un selector de unidades internas y USB con etiqueta, capacidad y espacio libre.
+- **Análisis local y cancelable**: recorre carpetas o unidades completas con resultados parciales, soporte de rutas largas (`longPathAware`), protección frente a archivos solo en la nube (OneDrive/Files On-Demand sin descargarlos), detección de archivos grandes (≥ 500 MiB) y antiguos (≥ 10 MiB y > 2 años), sin seguir enlaces ni puntos de montaje.
+- **Explorador indexado**: navega subcarpetas ordenadas por tamaño, filtra por nombre, extensión, tamaño mínimo y fecha de modificación, y permite lanzar **Buscar duplicados aquí** sin volver a recorrer el disco.
+- **Duplicados maestro-detalle bajo demanda**: pre-filtro rápido por cabecera/cola, detección de enlaces físicos (hardlinks) y confirmación por SHA-256, con tabla de grupos ordenable por espacio recuperable estimado y resumen global.
+- **Aplicaciones instaladas (solo lectura)**: inventario del registro de Windows con tamaño estimado, ubicación, indicador de si pertenece a la unidad seleccionada, etiqueta **Uso desconocido** y acceso directo a **Aplicaciones instaladas** de Windows.
+- **Consultas e importación de valoraciones IA**: incluye equipo y rutas en la consulta, e importa respuestas JSON (objeto o array, con o sin bloques Markdown) tras confirmar la asociación.
+- **Lista de revisión, exportación y pestaña Sin revisar**: gestiona estados manuales (`Pendiente`, `Conservar`, `Revisado`) con notas, exporta la lista a Markdown o CSV, abre ubicaciones seleccionando el archivo en Windows, incluye menú contextual y `Ctrl+C`, y permite filtrar hallazgos y omisiones.
+- **Informes `.eliminity`, recientes y comparación**: guardado atómico comprimido con metadatos de equipo y volumen, lista de análisis recientes y comparación entre dos análisis con modo acumulativo o **solo cambio directo por carpeta**.
+
+La hoja de ruta de los siguientes cortes está en [docs/roadmap.md](docs/roadmap.md).

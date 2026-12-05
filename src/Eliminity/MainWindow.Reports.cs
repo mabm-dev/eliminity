@@ -13,6 +13,8 @@ public partial class MainWindow
     private const string ReportFilter = "Análisis de Eliminity (*.eliminity)|*.eliminity";
     private bool _reportBusy;
     private DateTimeOffset _scanDate;
+    private string? _scanMachineName;
+    private string? _scanVolumeLabel;
     private bool _scanIsPartial;
     private ScanProgress? _lastProgress;
 
@@ -32,18 +34,19 @@ public partial class MainWindow
 
         var view = new ScanReportView(_explorerPath ?? index.Root, _filters.Extension,
             _filters.MinimumMiB, _filters.Before, ExplorerTab.IsSelected, DuplicatesTab.IsSelected, ReviewTab.IsSelected,
-            (ReviewGrid.SelectedItem as ManualReview)?.File.ElementId, CoverageTab.IsSelected);
+            (ReviewGrid.SelectedItem as ManualReview)?.File.ElementId, CoverageTab.IsSelected, _filters.NameContains);
         var data = new ScanReportData(_scanDate, _scanIsPartial, _lastProgress?.FilesVisited ?? 0,
             _lastProgress?.BytesVisited ?? 0, _lastProgress?.Skipped ?? 0,
             _results.ToArray(), _pendingQueries.Values.ToArray(),
             _reviews.ToDictionary(entry => entry.Key, entry => PreferredReview(entry.Value.Values)), view,
-            _reviews.Values.SelectMany(projects => projects.Values).ToArray(), _manualReviews.Values.ToArray(), _scanIssues);
+            _reviews.Values.SelectMany(projects => projects.Values).ToArray(), _manualReviews.Values.ToArray(),
+            _scanIssues, _scanMachineName ?? Environment.MachineName, _scanVolumeLabel);
         var previousStatus = StatusText.Text;
         SetReportBusy(true, "Guardando análisis…");
         try
         {
             await Task.Run(() => ScanReportStore.Save(dialog.FileName, index, data));
-            _manualReviewsDirty = false;
+            _sessionDirty = false;
             StatusText.Text = $"Análisis {(_scanIsPartial ? "parcial" : "completo")} guardado · {Path.GetFileName(dialog.FileName)}";
             await RememberRecentReportAsync(dialog.FileName, index.Root, data);
         }
@@ -70,7 +73,7 @@ public partial class MainWindow
 
     private async Task OpenReportAsync(string path)
     {
-        if (_reportBusy || _scanCancellation is not null || !ConfirmDiscardManualChanges())
+        if (_reportBusy || _scanCancellation is not null || !ConfirmDiscardUnsavedChanges())
             return;
         var previousStatus = StatusText.Text;
         SetReportBusy(true, "Abriendo análisis guardado…");
@@ -81,6 +84,8 @@ public partial class MainWindow
             _fileSearchCancellation = null;
             _scanIndex = index;
             _scanDate = data.ScanDate;
+            _scanMachineName = data.MachineName;
+            _scanVolumeLabel = data.VolumeLabel;
             _scanIsPartial = data.IsPartial;
             _results.Clear();
             foreach (var item in data.Findings)
@@ -92,11 +97,12 @@ public partial class MainWindow
             foreach (var review in data.ProjectReviews ?? data.Reviews.Values.ToArray())
                 RecordReview(review);
             _manualReviews.Clear();
-            _manualReviewsDirty = false;
+            _sessionDirty = false;
             foreach (var review in data.ManualReviews ?? [])
                 _manualReviews[review.File.ElementId] = review;
             foreach (var item in _results)
                 ApplyReview(item);
+            UpdateFindingsFilter();
             RefreshReviewList();
 
             TargetPathBox.Text = index.Root;
@@ -107,10 +113,14 @@ public partial class MainWindow
                 data.BytesVisited, index.Root, false, topFolders);
             ShowTotals(index.Root, data.FilesVisited, data.BytesVisited, data.Findings.Length, data.Skipped);
             LocalSummaryText.Text = data.IsPartial ? "Resumen parcial por subcarpeta." : "Subcarpetas principales por tamaño contabilizado.";
-            StatusText.Text = $"Análisis {(data.IsPartial ? "parcial" : "completo")} del {data.ScanDate.LocalDateTime:g}";
+            var machineSuffix = string.IsNullOrWhiteSpace(data.MachineName) ? "" : $" · Equipo: {data.MachineName}";
+            var volumeSuffix = string.IsNullOrWhiteSpace(data.VolumeLabel) ? "" : $" ({data.VolumeLabel})";
+            StatusText.Text = $"Análisis {(data.IsPartial ? "parcial" : "completo")} del {data.ScanDate.LocalDateTime:g}{machineSuffix}{volumeSuffix}";
 
             var view = data.View;
-            _filters = (view.Extension, view.MinimumMiB, view.Before);
+            var nameContains = view.NameContains ?? "";
+            _filters = (view.Extension, view.MinimumMiB, view.Before, nameContains);
+            NameFilterBox.Text = nameContains;
             ExtensionBox.Text = view.Extension;
             MinimumSizeBox.Text = view.MinimumMiB == 0 ? "" : view.MinimumMiB.ToString(CultureInfo.CurrentCulture);
             BeforeDateBox.SelectedDate = view.Before;
@@ -193,11 +203,8 @@ public partial class MainWindow
         }
     }
 
-    private void ShowTotals(string root, int files, long bytes, int findings, int skipped)
-    {
-        var measured = new FolderUsage(root, bytes);
-        SummaryText.Text = $"{files:N0} archivos · {measured.SizeDisplay} · {findings:N0} hallazgos · {skipped:N0} omisiones";
-    }
+    private void ShowTotals(string root, int files, long bytes, int findings, int skipped) =>
+        SummaryText.Text = $"{files:N0} archivos · {ByteSizeFormatter.Format(bytes)} · {findings:N0} hallazgos · {skipped:N0} omisiones";
 
     private static bool IsReportError(Exception exception) => exception is IOException or UnauthorizedAccessException
         or InvalidDataException or JsonException or ArgumentException or NotSupportedException or FormatException;
